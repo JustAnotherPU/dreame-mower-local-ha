@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Dreame Mower Local setup</title>
+<link rel="stylesheet" href="setup.css">
+<script src="setup.js" defer></script>
+</head>
+<body>
+<main>
+<h1>Dreame Mower Local setup</h1>
+<p class="lead">It shows the mower's state in Home Assistant. Commands and settings changes stay off until you turn on the
+   <code>commands</code> or <code>settings_write</code> option.
+   Opening this page only reads. Nothing changes until you press a button.</p>
+<p id="status" class="msg" aria-live="polite"></p>
+
+<section id="restart-banner" class="banner" hidden>
+  <p><strong>Restart needed.</strong> A saved change takes effect after the add-on restarts.</p>
+  <button type="button" id="btn-restart-top">Restart the add-on</button>
+  <p id="restart-msg" class="msg" aria-live="polite"></p>
+</section>
+
+<section aria-labelledby="h-preflight">
+  <h2 id="h-preflight">1. Pre-flight checks</h2>
+  <p>Each check says what failed and what to do. Failed checks come first.</p>
+  <p id="pf-summary" class="msg"></p>
+  <ul id="pf-list" class="checks"></ul>
+  <div class="row">
+    <button type="button" id="btn-preflight">Run the checks again</button>
+    <button type="button" id="btn-watch">Watch for the mower (up to 3 min)</button>
+  </div>
+</section>
+
+<section aria-labelledby="h-settings">
+  <h2 id="h-settings">2. Settings</h2>
+  <p>A value set in the add-on options wins over this page; such fields are locked here.</p>
+  <div class="field">
+    <label for="in-advertise">Address of this machine on your network (advertise_host)</label>
+    <input id="in-advertise" type="text" autocomplete="off" spellcheck="false">
+    <span id="src-advertise_host" class="hint"></span>
+  </div>
+  <div class="field">
+    <label for="in-device-ip">Mower address to pin (device_ip, empty for none)</label>
+    <input id="in-device-ip" type="text" autocomplete="off" spellcheck="false">
+    <span id="src-device_ip" class="hint"></span>
+  </div>
+  <div class="field">
+    <label for="in-dns">Built-in DNS (answers only the mower's broker name)</label>
+    <select id="in-dns">
+      <option value="off">off</option>
+      <option value="on">on</option>
+    </select>
+    <span id="src-dns" class="hint"></span>
+  </div>
+  <button type="button" id="btn-settings">Save settings</button>
+  <p id="settings-msg" class="msg" aria-live="polite"></p>
+</section>
+
+<section aria-labelledby="h-cert">
+  <h2 id="h-cert">3. Certificate</h2>
+  <p>The mower only talks to a broker whose certificate chain it accepts. This project cannot supply one: without
+     such a chain the add-on cannot work (see the README for where it comes from). Files are checked, stored
+     privately and never shown again.</p>
+  <p id="cert-state" class="msg"></p>
+  <h3>Upload two PEM files</h3>
+  <div class="field">
+    <label for="in-cert-file">Certificate chain (PEM)</label>
+    <input id="in-cert-file" type="file">
+  </div>
+  <div class="field">
+    <label for="in-key-file">Private key (PEM, without passphrase)</label>
+    <input id="in-key-file" type="file">
+  </div>
+  <button type="button" id="btn-cert-upload">Upload and check</button>
+  <h3>Or use files under /ssl</h3>
+  <div class="field">
+    <label for="in-cert-path">Certificate path under /ssl</label>
+    <input id="in-cert-path" type="text" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="field">
+    <label for="in-key-path">Key path under /ssl</label>
+    <input id="in-key-path" type="text" autocomplete="off" spellcheck="false">
+  </div>
+  <button type="button" id="btn-cert-paths">Check and use these paths</button>
+  <p id="cert-msg" class="msg" aria-live="polite"></p>
+</section>
+
+<section aria-labelledby="h-dns">
+  <h2 id="h-dns">4. DNS for the mower</h2>
+  <p>The mower must get this machine's address for its broker name. The name below is the one Dreame's vacuums
+     use; it was not measured on a mower. With the built-in DNS on, the names the mower really asked for are listed
+     below.</p>
+  <p id="dns-seen" class="msg"></p>
+  <p id="recipes-note" class="msg"></p>
+  <div id="recipes"></div>
+</section>
+
+<section aria-labelledby="h-did">
+  <h2 id="h-did">5. Mower identity</h2>
+  <p>The add-on learns the mower's device id (DID) from its first connection and then accepts only that mower.
+     If the wrong device was learned, forget it and restart.</p>
+  <p id="did-state" class="msg"></p>
+  <button type="button" id="btn-did-forget">Forget the learned DID</button>
+  <p id="did-msg" class="msg" aria-live="polite"></p>
+</section>
+<p><a href="relay">Commands recorded in relay mode</a></p>
+</main>
+</body>
+</html>

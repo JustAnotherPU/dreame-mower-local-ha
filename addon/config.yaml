@@ -1,0 +1,88 @@
+# Kept flat (one "key: value" per line, values quoted) so tests/test_addon_packaging.py can read it without a YAML library.
+name: "Dreame Mower Local"
+version: "0.5.19"
+slug: "mower_local"
+description: "Local stand-in for the Dreame cloud for Dreame and MOVA robot mowers"
+arch:
+  - "aarch64"
+  - "amd64"
+startup: "application"
+# a first install must not take the mower over by itself
+boot: "manual"
+init: false
+ingress: true
+ingress_port: 8098
+panel_icon: "mdi:robot-mower"
+# the mower dials the broker port on this host directly
+host_network: true
+# network info for advertise_host, the MQTT service, and the restart after a setup step
+hassio_api: true
+services:
+  - "mqtt:want"
+# TLS chain and key are user-supplied files under /ssl
+map:
+  - "ssl:ro"
+  - "share:rw"  # voice packs: /share/mower_local/voice
+# relay recordings can hold maps, schedules and other private data: never in a backup
+backup_exclude:
+  - "relay/*"
+options:
+  advertise_host: ""
+  bind_host: ""
+  tls_cert_file: ""
+  tls_key_file: ""
+  device_id: ""
+  device_model: "dreame.mower.g2540d"
+  region: "eu"
+  vendor: "dreame"
+  device_name: "Dreame Mower"
+  device_ip: ""
+  broker_port: 19973
+  web_port: 8098
+  voice_port: 19977
+  mqtt_host: ""
+  mqtt_port: 1883
+  mqtt_username: ""
+  mqtt_password: ""
+  discovery_prefix: "homeassistant"
+  dns: "off"
+  commands: false
+  settings_write: false
+  schedule_edit: false
+  map_edit: false
+  mode: "local"
+  upstream_host: ""
+  upstream_fingerprint: ""
+  upstream_insecure: false
+  relay_block_ota: true
+  log_level: "info"
+schema:
+  advertise_host: "str?"
+  bind_host: "str?"
+  tls_cert_file: "str?"
+  tls_key_file: "str?"
+  device_id: "str?"
+  device_model: "str"
+  region: "str"
+  vendor: "list(dreame|mova)"
+  device_name: "str"
+  device_ip: "str?"
+  broker_port: "port"
+  web_port: "port"
+  voice_port: "port"
+  mqtt_host: "str?"
+  mqtt_port: "port"
+  mqtt_username: "str?"
+  mqtt_password: "password?"
+  discovery_prefix: "str"
+  dns: "list(off|on)"
+  commands: "bool"
+  settings_write: "bool"
+  schedule_edit: "bool"
+  map_edit: "bool"
+  mode: "list(local|relay)"
+  upstream_host: "str?"
+  upstream_fingerprint: "str?"
+  upstream_insecure: "bool"
+  relay_block_ota: "bool"
+  log_level: "list(debug|info|warning|error)"

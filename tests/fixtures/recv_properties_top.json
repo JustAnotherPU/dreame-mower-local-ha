@@ -1,0 +1,7 @@
+{"topic": "/recv/-123456789/uid-placeholder-77/dreame.mower.g2540d/eu/",
+ "payload": {"id": "ID", "result": [
+   {"siid": 2, "piid": 1, "code": 0, "value": 1},
+   {"siid": 3, "piid": 1, "code": 0, "value": 87},
+   {"siid": 3, "piid": 2, "code": 0, "value": 0},
+   {"siid": 2, "piid": 2, "code": 0, "value": 0},
+   {"siid": 1, "piid": 1, "code": 0, "value": [206, 0, 0, 0, 0, 0, 0, 0, 0, 87, 0, 30, 0, 4, 0, 0, 0, 0, 0, 206]}]}}

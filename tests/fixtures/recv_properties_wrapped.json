@@ -1,0 +1,4 @@
+{"topic": "/recv/-123456789/uid-placeholder-77/dreame.mower.g2540d/eu/",
+ "payload": {"id": "ID", "data": {"id": "ID", "result": [
+   {"siid": 2, "piid": 1, "code": 0, "value": 3},
+   {"siid": 3, "piid": 1, "code": 0, "value": 55}]}}}

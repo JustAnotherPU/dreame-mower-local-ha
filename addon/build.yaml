@@ -1,0 +1,4 @@
+# Same base image as mova-local 0.3.13: Home Assistant's base-python image, Python 3.13 on Alpine 3.23.
+build_from:
+  aarch64: "ghcr.io/home-assistant/aarch64-base-python:3.13-alpine3.23"
+  amd64: "ghcr.io/home-assistant/amd64-base-python:3.13-alpine3.23"

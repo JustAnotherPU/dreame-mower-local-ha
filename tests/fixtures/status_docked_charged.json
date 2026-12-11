@@ -1,0 +1,8 @@
+{"topic": "/status/-123456789/uid-placeholder-77/dreame.mower.g2540d/eu/",
+ "payload": {"did": "-123456789", "id": 31, "method": "properties_changed", "params": [
+   {"did": "-123456789", "siid": 1, "piid": 1, "value": [206, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 193, 255, 0, 0, 128, 171, 127, 206]},
+   {"did": "-123456789", "siid": 2, "piid": 1, "value": 13},
+   {"did": "-123456789", "siid": 2, "piid": 2, "value": 0},
+   {"did": "-123456789", "siid": 3, "piid": 1, "value": 100},
+   {"did": "-123456789", "siid": 3, "piid": 2, "value": 2},
+   {"did": "-123456789", "siid": 1, "piid": 5, "value": "SERIAL-PLACEHOLDER"}]}}
