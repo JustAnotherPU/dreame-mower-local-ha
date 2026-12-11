@@ -1,13 +1,13 @@
-# Dreame Mower Local for Home Assistant
+# Dreame Mower Local: setup and reference
 
-A Home Assistant add-on that stands in for the Dreame cloud on your own network, so a Dreame or MOVA robot mower
-reports to Home Assistant without the vendor's servers.
+This page is the full reference for the add-on: what each feature does, setup, DNS, firewall, relay mode, commands
+over MQTT, the garden data and every option. The overview, screenshots and FAQ are in the
+[main README](../README.md).
 
-Version 0.5.19. It shows the mower's state, its garden map, the trail and obstacles, device codes, consumables,
-statistics, a work log, a log per run and every setting the app shows. Commands, settings changes, schedule edits and
-map edits are there too, but stay off until you turn on the `commands`, `settings_write`, `schedule_edit` or
-`map_edit` option. Start, pause, most settings, schedule edits, no-go areas, spot areas and maintenance points have
-been sent to a real mower and checked. The rest has only run against a fake mower (see What works).
+Version 0.5.19. Commands, settings changes, schedule edits and map edits stay off until you turn on the `commands`,
+`settings_write`, `schedule_edit` or `map_edit` option. Start, pause, most settings, schedule edits, no-go areas, spot
+areas and maintenance points have been sent to a real mower and checked. The rest has only run against a fake mower
+(see What works).
 
 > You need a TLS certificate chain and key the mower accepts. The mower only trusts chains under the vendor's root,
 > and a certificate authority of your own is refused. This repository does not include one and does not say how to
