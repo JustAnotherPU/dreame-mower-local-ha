@@ -32,6 +32,8 @@ VOICE_URL = re.compile(  # the vendor's pack, or the add-on's copy on a private 
     r"\.\d{1,3}\.\d{1,3}:\d{1,5})/(p2255|g2405)/audio_ogg/("
     + "|".join(VOICE_CODES) + r")\.tar\.gz")
 VOICE_PROGRESS = (2, 53)  # pushed: voice pack download progress 0..100 after task 16
+MAP3D_PROGRESS = (2, 54)  # pushed: 3D map progress 0..100 after task 10 (vendor app; not seen on this mower yet)
+MAP3D_DONE = (99, 20)  # any push of it ends a 3D map job (vendor app); its value is never kept or logged
 TASK_ACK = (2, 50)  # pushed: {"t": "TASK", "d": {"o", "status", "error", ...}} after a task or map edit
 WEEK = (2, 64)  # weekly statistics push: {"cw", "fw", ...}; units not known
 BLUETOOTH = (1, 53)  # pushed: a phone is connected over Bluetooth (bool; cloud integration const.py, not seen yet)
@@ -80,7 +82,31 @@ READS = {
     "RPET": None,  # {"endTime": unix s} when rain protection lets the mower go again; 0 when not holding
     "PREI": {"idx": (0, MAP_SLOTS - 1)},  # {"type": 0 map-wide, 1 per zone, "ver": [[zone, version], ...]}
     "RGBPSTA": {"idx": (0, MAP_SLOTS - 1)},  # stop points: [{"rg_id", "pro" 1/100 %, "bp_ts", "bp_ts_utc"}]
+    "OBJ": {"type": ("is", "3dmap")},  # {"name": ...}: the cloud object name of the stored 3D map, empty when none
+    "NET": None,  # {"current": ssid, "list": [{"ssid", "rssi", ...}]}: only ssid and rssi are kept (robot.read_wifi)
+    # Read only through the JSON read action (shapes from the vendor plugin, 12 Dec; most not read on a mower yet)
+    "MISTA": None,  # task status: {"status": [[zone, state], ...], "prg", "total", "fin"}
+    "CFGI": None,  # never read by the app
+    "PIN": None,  # {"time": s of PIN lockout left, 0 or less unlocked}
+    "REMOTE": None,  # 4G models: the SIM's ICCID (private, dropped from replies)
+    "CHECKI": None,  # self-check item names: {"half": [...], "auto": [...]}
+    "IOT": None,  # {"status": the mower has Wi-Fi information}
+    "PATHI": {"idx": (0, MAP_SLOTS - 1)},  # paths: [[id, version], ...]
+    "PATHD": {"idx": (0, MAP_SLOTS - 1), "id": (1, 100000)},  # one path: [avoid obstacles 0/1, ...]
+    "LOCN": None,  # two-camera models: {"pos": [lon, lat]} (private, dropped from replies)
+    "CRUISEI": {"idx": (0, MAP_SLOTS - 1)},  # camera models, patrol items: {"ver", "ids": [[a, b], ...]}
+    "CRUISED": {"idx": (0, MAP_SLOTS - 1), "id": [(-1, 100000), (0, 100000)]},  # one: [a, b, photos 0/1, laps]
+    "AIOBS": {"idx": (0, MAP_SLOTS - 1)},  # camera models, AI obstacles: {"obs": [[xs, ys, conf, type, image, ...]]}
+    "MAPBI": {"idx": (0, MAP_SLOTS - 1)},  # the mower-side map backup, as MAPI (the app never reads it)
+    "MAPBD": {"idx": (0, MAP_SLOTS - 1), "start": (0, 1 << 24), "size": (1, MAP_CHUNK)},
+    "SCHDTV3": {"t": (0, 8)},  # the app reads {"t": 1}: a scheduled task left unfinished today (the A1 Pro said 0)
 }
+PRIVATE_READS = ("DEV", "NET", "LOCN", "REMOTE")  # their answers never leave the add-on (serial, MAC, passwords,
+                                                  # position, SIM)
+# Reads whose answer goes whole to the reply event (and so into Home Assistant's history): the settings the add-on
+# already shows, and small status answers. Any other read or task answer is announced by its shape only.
+PUBLIC_READS = ("WRP", "FDP", "DND", "LOW", "BAT", "ATA", "BP", "LIT", "VOICE", "LANG", "VOL", "CLS", "PATH", "PROT",
+                "STUN", "AOP", "MSG_ALERT", "DLS", "WRF", "SCHDTV3", "PIN", "MISTA", "CHECKI")  # not TIME: the zone
 INFO_KEYS = ("DEV", "CFG")  # read once per connection, and CFG again when 2:51 announces a change
 
 # Commands (option `commands`). Plain actions take "in": [].
@@ -99,15 +125,63 @@ POINT_M = [METRES, METRES]
 # optional); ("any", s, s, ...) the first that fits.
 
 # Task opcodes (m "a"): opcode -> (p, the option that opens it, spec of d or None for no d). Formats are the cloud
-# integration's; none of these was sent to the mower before 0.3.0. Never listed, whatever the options: 207 delete
-# map, 208 backup map on the mower, 209 restore map, 205 clear map, 206 expand map, 8 OTA, 10 3D map, 100+ camera,
-# 110 mapping, 503 cutter calibration, 12 lock robot.
+# integration's and the vendor plugin's (12 Dec). Families with their own option, default off: security (lock),
+# map_manage (map delete, backup, restore, clear, expand, learning, building steps), camera (patrol, video, photos,
+# AI obstacles), maintenance (reset, calibration, plan tasks the app never sends). Not listed, whatever the options:
+# 8 OTA (the firmware comes from the vendor's servers), and the Bluetooth-only opcodes (2 remote control, 14 Wi-Fi
+# change, 202, 203, 211-213, 226-230, 232, 255), which go over the Bluetooth link (ble.py) when that is built.
+LON, LAT = ("num", -180, 180), ("num", -90, 90)
 TASKS = {
     5: (0, "commands", None),  # resume the paused task
     16: (0, "settings_write", {"url": ("re", VOICE_URL), "type": ("is", 0)}),  # fetch a voice pack, before LANG
     9: (1, "commands", None),  # find: the mower calls out, it does not move
+    10: (0, "commands", {"idx": (0, MAP_SLOTS - 1)}),  # make the 3D map of one map (vendor app; not sent yet)
     11: (2, "commands", {"fault": (1, 255)}),  # clear (suppress) one device code, p 2 as the app sends it
     13: (2, "commands", None),  # stop returning: the mower stays where it is
+    19: (0, "commands", None),  # relocate after the station moved: the mower leaves the dock (vendor plugin, not sent)
+    3: (2, "commands", None),  # stop, as a task (the app; the add-on's own stop is action 5:2)
+    4: (2, "commands", None),  # pause, as a task
+    6: (1, "commands", None),  # the app's return-to-station button (the add-on's own dock is action 5:3)
+    7: (1, "commands", None),  # stop returning to the station (the app never sends it; 13 does it)
+    15: (0, "commands", {"c?": (0, 1), "h?": ("in", tuple(range(30, 101, 5))), "e?": (0, 1)}),  # manual-mode blade:
+                                                     # c 0 centre 1 left, h height in mm, e trimmer (one model)
+    100: (0, "commands", {"need_bp": ("bool",)}),  # mow the whole map; need_bp resumes from the stop point
+    104: (0, "maintenance", None),  # plan, obstacle and info tasks: in the vendor table, never sent by the app
+    105: (0, "maintenance", None),
+    106: (0, "maintenance", None),
+    300: (0, "maintenance", None),  # start and stop a plan: never sent by the app
+    301: (0, "maintenance", None),
+    503: (0, "maintenance", None),  # cutter bias calibration (never sent by the app)
+    12: (2, "security", None),  # lock the robot (never sent by the app)
+    205: (0, "map_manage", {"idx": (0, MAP_SLOTS - 1)}),  # clear a map
+    206: (0, "map_manage", None),  # expand the map (the robot drives)
+    207: (0, "map_manage", {"idx": (0, MAP_SLOTS - 1)}),  # delete a map ("clear the map" in the app); no undo but 209
+    208: (0, "map_manage", {"idx": (0, MAP_SLOTS - 1)}),  # back the map up on the mower
+    209: (0, "map_manage", {"idx": (0, MAP_SLOTS - 1)}),  # restore the map from that backup
+    110: (0, "map_manage", {"region": ("any", (0, 255), ("list", ZONE_ID, 1, MAX_ZONES, True))}),  # learn the map
+                                                     # (two-camera models; region shape not seen)
+    216: (0, "map_manage", None),  # close the area being drawn (building steps; the robot may drive)
+    217: (0, "map_manage", None),  # drop the area being drawn
+    225: (0, "map_manage", ("any", {"id": ("is", 1), "pos": ("any", [LON, LAT], ("list", (0, 0), 0, 0, False))},
+                            {"id": ("is", 2)})),  # calibration voice: 1 checks passed (with a position), 2 failed
+    231: (0, "map_manage", None),  # stop auto-building
+    233: (0, "map_manage", None),  # generate the edge
+    250: (0, "map_manage", None),  # two-camera models: turn to calibrate
+    251: (0, "map_manage", None),  # auto-building pause, end, continue
+    252: (0, "map_manage", None),
+    253: (0, "map_manage", None),
+    254: (0, "map_manage", {"type": (0, 1)}),  # auto-building: 0 manual assist, 1 back to automatic
+    256: (0, "map_manage", None),  # boundary edit: start point, end point
+    257: (0, "map_manage", None),
+    17: (0, "camera", {"id": (1, 1 << 31)}),  # turn an AI obstacle into a no-go area
+    107: (0, "camera", {"point": ("list", ITEM_ID, 1, 10, True)}),  # patrol to points
+    108: (0, "camera", {"edge": ("list", [(0, 255), (0, 255)], 1, 64, True)}),  # patrol along edges
+    111: (0, "camera", {"point": [ITEM_ID, (1, 3)]}),  # time estimate of a patrol: id, laps; answer estimate_time s
+    112: (0, "camera", {"edge": [(0, 100000), (1, 3)]}),
+    223: (0, "camera", {"id": NEW_OR_ID, "points": [METRES, METRES, ("num", -2, 2)]}),  # patrol point, heading in
+                                                                                       # half turns
+    400: (0, "camera", {"on": ("bool",)}),  # video on (the stream itself goes through the vendor's P2P service)
+    401: (0, "camera", None),  # take a picture (where it goes is not known)
     101: (0, "commands", {"edge": ("list", [(0, 255), (0, 255)], 1, 64, True)}),  # mow edges: [zone, contour] pairs
     102: (0, "commands", {"region": ("list", ZONE_ID, 1, MAX_ZONES, True), "need_bp?": ("bool",)}),  # mow zones
     103: (0, "commands", {"area": ("list", ITEM_ID, 1, MAX_ZONES, True)}),  # mow spot areas
@@ -134,19 +208,46 @@ TASKS = {
     234: (0, "map_edit", {"id": NEW_OR_ID, "type": ("is", 0), "points": ("list", POINT_M, 4, 4, False)}),  # ignore-
                                                                                      # obstacle area: 4 corners
 }
+# Bluetooth-only opcodes (the vendor app sends them over Bluetooth only): opcode -> (p, the option that opens it,
+# spec of d). Only guard.check_ble accepts them, and only with the ble option on as well; the MQTT path never does.
+SSID = ("str", 1, 32)
+BLE_TASKS = {
+    2: (0, "remote_control", None),  # start remote control
+    14: (0, "wifi_setup", ("any", {"type": ("is", "add"), "ssid": SSID, "passwd": ("str", 8, 63)},
+                           {"type": ("in", ("switch", "delete")), "ssid": SSID})),  # Wi-Fi: add, switch, delete
+    202: (0, "map_manage", None),  # mapping: calibrate the station, generate the map
+    203: (0, "map_manage", None),
+    211: (0, "map_manage", {"type": (0, 1)}),  # start drawing: an area (0 manual, 1 automatic), a no-go zone, a path
+    212: (0, "map_manage", None),
+    213: (0, "map_manage", None),
+    226: (0, "map_manage", None),  # close an area merge
+    227: (0, "map_manage", None),  # erase: enter, confirm, leave (force)
+    228: (0, "map_manage", None),
+    229: (0, "map_manage", {"force": ("bool",)}),
+    230: (0, "map_manage", None),  # start auto-building (camera models)
+    232: (0, "map_manage", {"work_type": (0, 1)}),  # auto-building walk: 0 lines, 1 along the side
+    255: (0, "map_manage", None),  # start a boundary edit
+}
+REMOTE_TASKS = (2, 3, 15)  # remote control needs remote_control (3 ends it, 15 sets the blade) over Bluetooth
+JOY_V, JOY_W = 80, 36  # largest joystick values the app sends (linear, angular)
+BLE_OPTIONS = ("ble", "wifi_setup", "remote_control")
 OP_ZONES, OP_FIND, OP_EDIT, OP_EDIT_END = 102, 9, 204, 201
 EDIT_OPS = (214, 215, 218, 219, 220, 221, 224, 234)  # sent inside edit mode (204 ... 201)
 
 FLAG = {"value": (0, 1)}
+TIME_ZONE = re.compile(r"[A-Za-z][A-Za-z0-9_+-]{0,31}(/[A-Za-z0-9_+-]{1,32}){0,2}")  # an IANA zone name's shape
+CLOCK = (1_700_000_000, 4_000_000_000)  # unix s: a clock before late 2023 or past 2096 is refused
 WINDOW = [(0, 1439), (0, 1439)]
 # The PRE record, slot by slot: version (written 0), map, zone (0 map-wide), efficiency, cutting height mm, direction
 # mode, direction angle, auto edge, ?, obstacle avoidance at edges, edge blade offset, edge laps, LiDAR obstacles,
 # lowest obstacle cm, obstacle distance cm, AI mask, safe edge, ?, ?, turning. Slots 8, 17, 18 are unknown and
 # written back as read.
 ANY = (-1, 1 << 16)
-PRE_SLOTS = [(0, 0), (0, MAP_SLOTS - 1), (0, 255), (0, 1), ("in", tuple(range(30, 75, 5))), (0, 2), (0, 179),
-             (0, 1), ANY, (0, 1), (0, 1), (0, 20), (0, 1), ("in", (5, 10, 15, 20)), ("in", (10, 15, 20)), (0, 7),
-             (0, 1), ANY, ANY, (0, 1)]
+# 3: 3 = rush, and 4: up to 10 cm, on four-wheel-drive models only (settings.pre_allowed checks the model); 17
+# obstacle sensitivity and 18 trimmer stay ANY: a record is written back whole as read, whatever other models keep there
+PRE_SLOTS = [(0, 0), (0, MAP_SLOTS - 1), (0, 255), ("in", (0, 1, 3)), ("in", tuple(range(30, 105, 5))), (0, 2),
+             (0, 179), (0, 1), ANY, (0, 1), (0, 1), (0, 20), (0, 1), ("in", (5, 10, 15, 20)), ("in", (10, 15, 20)),
+             (0, 7), (0, 1), ANY, ANY, (0, 1)]
 
 # Settings writes (m "s"), all behind settings_write. key -> spec of d.
 WRITES = {
@@ -171,6 +272,28 @@ WRITES = {
     "PRE": ("rec", PRE_SLOTS, 16, 24, ANY),  # one mowing preference record, the list itself is d
     "PREP": {"idx": (0, MAP_SLOTS - 1), "value": (0, 1)},  # 0 one map-wide record, 1 one record per zone
     "SCHDSV3": {"i": (0, MAP_SLOTS - 1), "v": VERSION, "s": ("list", (0, 1), 1, 8, False)},  # plans on
+    "MSG_ALERT": {"value": [(0, 1)] * 4},  # messages to the app: anomaly, error, task, consumables
+    "TIME": {"tz": ("re", TIME_ZONE), "time": CLOCK},
+    "DLS": FLAG,  # in CFG; meaning not found (the app never writes it)
+    "WRF": FLAG,  # weather adaptation (vendor plugin; no A1 Pro screen)
+    "PATHD": {"idx": (0, MAP_SLOTS - 1), "value": [(1, 100000), (0, 1)]},  # a path: avoid obstacles on it
+    "MAPL": {"idx": (0, MAP_SLOTS - 1)},  # the current map (the app never writes it; task 200 switches)
+    "WINFO": {"ft": ("str", 0, 32), "s": ("list", (0, 255), 0, 48, False), "w": ("list", (0, 255), 0, 48, False)},
+                                                     # weather for the mower: hourly codes (the app never sends it)
+    # Family writes: settings_write and the family's option (WRITE_FAMILY)
+    "PIN": ("any", {"type": ("in", ("auth", "update")), "value": (1, 9999)}, {"type": ("is", "forget")}),
+                                                     # 4 digits as a number (0000 refused); forget needs the knob held
+    "LOCN": {"pos": [LON, LAT]},  # two-camera models: where the garden is
+    "REC": {"value": (0, 1), "sen": (0, 2), "mode": [(0, 1)] * 4,  # camera models: person detection, sensitivity,
+            "report": ("rec", [(0, 1), (0, 1)], 2, 3, ("in", (3, 10, 20)))},  # [standby, mowing, returning, patrol],
+                                                                                # [alert, photo, minutes]
+    "CRUISED": {"idx": (0, MAP_SLOTS - 1), "value": [(-1, 100000), (0, 100000), (0, 1), (1, 3)]},  # a patrol item:
+                                                                                         # photos, laps
+    "AIOBS": {"id": (0, 1 << 31), "type": ("is", "ignore")},  # ignore an AI obstacle
+    "CHECK": ("any", {"mode": ("is", -1)}, {"mode": (0, 3), "status": ("bool",)}),  # self-check: -1 leave, 0 half,
+                                                                    # 1 auto, 2 LiDAR, 3 camera calibration
+    "DBG": {"value": ("bool",)},  # debug mode
+    "ARM": {"value": (0, 1)},  # the robotic arm of one MOVA model (g2421): start, stop  # time zone and the clock, unix s (the add-on fills time)
 }
 # Writes that change a schedule's content: they need settings_write and schedule_edit. One plan row goes out as
 # SCHDIV3 (its byte length and a new version) and then SCHDDV3 chunks of it.
@@ -178,7 +301,10 @@ SCHEDULE_WRITES = {
     "SCHDIV3": {"i": (0, MAP_SLOTS - 1), "l": (1, 2048), "v": VERSION},
     "SCHDDV3": {"s": (0, 2047), "l": (1, SCHEDULE_WRITE_CHUNK), "d": ("str", 1, SCHEDULE_WRITE_CHUNK), "v": VERSION},
 }
-OPTIONS = ("commands", "settings_write", "map_edit", "schedule_edit")
+FAMILIES = ("security", "map_manage", "camera", "maintenance")  # default off, each opens only its own entries
+OPTIONS = ("commands", "settings_write", "map_edit", "schedule_edit") + FAMILIES
+WRITE_FAMILY = {"PIN": "security", "LOCN": "map_manage", "REC": "camera", "CRUISED": "camera", "AIOBS": "camera",
+                "CHECK": "maintenance", "DBG": "maintenance", "ARM": "maintenance"}
 
 # Topics, by their first segment. The mower publishes /query/, /status/ (and others not measured), the broker
 # answers on /result/<did>/ and sends requests on /ctrl/<did>/; replies come back on /recv/.

@@ -1,7 +1,7 @@
 """Settings the add-on shows: picked out of CFG, the PRE record and the schedule document. Pure functions.
 
 CFG (keys measured on the A1 Pro, shapes from the cloud integration): a dict of keys. Only these are kept, every
-other key (time zone, serial-like ids, ...) is dropped here:
+other key (serial-like ids, ...) is dropped here:
   WRP [on, hours to wait after rain, sensitivity]     rain protection
   FDP 0 or 1                                           frost protection (back to the station at low temperature)
   DND, LOW [on, start, end], minutes after midnight   do not disturb, low speed at night; a window ending before it
@@ -14,6 +14,8 @@ other key (time zone, serial-like ids, ...) is dropped here:
   LANG [text language, voice language]                 indexes into LANGUAGES
   VOL 0-100, CLS child lock, PATH obstacle avoidance on paths, PROT navigation path (0 direct, 1 varied),
   STUN back to the station after an hour idle, AOP obstacle photos (no camera on the A1 Pro)
+  MSG_ALERT [anomaly, error, task, consumables]        which messages the app is sent (relay 12 Dec)
+  TIME an IANA time zone name, "Europe/Paris"         the mower's time zone
 PRE read of a map (region 0, the map-wide record), a list of ints: [version, map index, region, efficiency
   (0 standard, 1 efficient), cutting height in mm, direction mode, direction angle, ...].
 Schedule document (SCHDIV3 then SCHDDV3): {"d": [[slot, enabled, name(, base64 tasks)], ...], "v": version}. A task
@@ -23,11 +25,13 @@ Schedule document (SCHDIV3 then SCHDDV3): {"d": [[slot, enabled, name(, base64 t
 import base64
 import binascii
 
-from .tables import VOICE_CODES
+from .tables import TIME_ZONE, VOICE_CODES
 
 KEPT = ("WRP", "FDP", "DND", "LOW", "BAT", "ATA", "BP", "LIT", "VOICE", "LANG", "VOL", "CLS", "PATH", "PROT",
-        "STUN", "AOP")
-LISTS = {"DND": 3, "LOW": 3, "BAT": 6, "ATA": 3, "BP": 2, "LIT": 7, "VOICE": 4, "LANG": 2}  # key -> least length
+        "STUN", "AOP", "MSG_ALERT", "TIME", "DLS", "WRF")
+LISTS = {"DND": 3, "LOW": 3, "BAT": 6, "ATA": 3, "BP": 2, "LIT": 7, "VOICE": 4, "LANG": 2, "MSG_ALERT": 4}  # least length
+MESSAGE_TYPES = ("anomaly", "error", "task", "consumables")  # MSG_ALERT slots, in the app's order
+
 LANGUAGES = ("English", "Chinese", "German", "French", "Italian", "Spanish", "Portuguese", "Norwegian", "Swedish",
              "Danish", "Finnish", "Dutch", "Turkish", "Polish", "Russian", "Lithuanian")
 VOICE_BUILT_IN = (0, 1)  # English and Chinese ship on the mower: the app writes LANG without a download
@@ -70,9 +74,11 @@ def pick(cfg):
     for key, n in LISTS.items():
         if _ints(cfg.get(key), n) and len(cfg[key]) <= 16:
             out[key] = list(cfg[key])  # kept whole: a write of ATA must carry the extra slots back
-    for key in ("FDP", "VOL", "CLS", "PATH", "PROT", "STUN", "AOP"):
+    for key in ("FDP", "VOL", "CLS", "PATH", "PROT", "STUN", "AOP", "DLS", "WRF"):
         if type(cfg.get(key)) in (int, bool):  # the A1 Pro sends PATH as a JSON bool
             out[key] = int(cfg[key])
+    if isinstance(cfg.get("TIME"), str) and TIME_ZONE.fullmatch(cfg["TIME"]):
+        out["TIME"] = cfg["TIME"]
     return out
 
 
@@ -101,14 +107,20 @@ def preference(record):
     """The PRE record by name, or {}. Slots a short record lacks are left out."""
     if not _ints(record, 16) and not _ints(record, 5):
         return {}
-    out = {"cutting_height_cm": record[4] / 10, "mowing_mode": _name(EFFICIENCY, record[3])}
+    out = {"cutting_height_cm": record[4] / 10,
+           "mowing_mode": "rush" if record[3] == 3 else _name(EFFICIENCY, record[3])}
     if _ints(record, 16):
         out.update({"direction": _name(DIRECTION, record[5]), "direction_angle": record[6],
                     "edge_mowing": bool(record[7]), "edge_obstacle_avoidance": bool(record[9]),
                     "edge_laps": record[11], "obstacle_avoidance": bool(record[12]),
                     "obstacle_height_cm": record[13], "obstacle_distance_cm": record[14]})
+        out["edgemaster"] = bool(record[10])
+        out["ai_obstacles"] = {k: bool(record[15] >> i & 1) for i, k in enumerate(("humans", "animals", "objects"))}
     if _ints(record, 17):
         out["safe_edge"] = bool(record[16])
+    if _ints(record, 19):
+        out["obstacle_sensitivity"] = _name(OBSTACLE_SENSITIVITY, record[17])
+        out["trimmer"] = _name(TRIMMER, record[18])
     if _ints(record, 20):
         out["turning"] = _name(TURNING, record[19])
     return out
@@ -117,8 +129,26 @@ def preference(record):
 # PRE fields Home Assistant may change: name -> (slot, how a value is read from text)
 PRE_FIELDS = {"cutting_height": 4, "mowing_mode": 3, "direction": 5, "direction_angle": 6, "edge_mowing": 7,
               "edge_obstacle_avoidance": 9, "obstacle_avoidance": 12, "obstacle_height": 13,
-              "obstacle_distance": 14, "safe_edge": 16, "turning": 19}
-PRE_NAMES = {3: EFFICIENCY, 5: DIRECTION, 19: TURNING}
+              "obstacle_distance": 14, "safe_edge": 16, "turning": 19, "edgemaster": 10, "ai_obstacles": 15,
+              "obstacle_sensitivity": 17, "trimmer": 18}
+OBSTACLE_SENSITIVITY = ("off", "low", "medium", "high")
+TRIMMER = ("not installed", "close", "edge")
+PRE_NAMES = {3: EFFICIENCY, 5: DIRECTION, 17: OBSTACLE_SENSITIVITY, 18: TRIMMER, 19: TURNING}
+RAIN_SENSITIVITY = ("low", "medium", "high")
+# PRE fields only some models have (capabilities.py)
+PRE_CAPS = {"edgemaster": "cap:edgemaster", "ai_obstacles": "cap:ai_obstacles",
+            "obstacle_sensitivity": "cap:obstacle_sensitivity", "trimmer": "cap:trimmer", "turning": "cap:steering"}
+
+
+def pre_allowed(field, v, keys):
+    """True when this model (keys: robot.keys()) has the PRE field and value: rush and heights over 7 cm need four
+    wheel drive; named slots stay within their names (the guard lets the record's other values through as read)."""
+    cap = PRE_CAPS.get(field) or ("cap:four_wd" if field == "mowing_mode" and v == 3
+                                  or field == "cutting_height" and v > 70 else None)
+    slot = PRE_FIELDS.get(field)
+    if slot in (17, 18) and not 0 <= v < len(PRE_NAMES[slot]):
+        return False
+    return cap is None or cap in keys
 # VOICE slots, one switch each, in the app's order
 VOICE_PROMPTS = ("regular", "work_status", "special_status", "errors")
 
@@ -129,6 +159,8 @@ def pre_value(field, value):
     if slot is None:
         return None
     if isinstance(value, str):
+        if slot == 3 and value == "rush":  # four-wheel-drive models
+            return 3, 3
         if slot in PRE_NAMES and value in PRE_NAMES[slot]:
             return slot, PRE_NAMES[slot].index(value)
         if value in ("ON", "OFF"):

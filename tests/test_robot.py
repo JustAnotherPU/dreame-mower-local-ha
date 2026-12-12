@@ -98,7 +98,8 @@ def test_poll_reads_everything_once_and_keeps_no_identifier(caplog):
     assert keys[:3] == ["DEV", "CFG", "MAPL"] and keys.count("MAPD") > 1 and keys[-1] == "MPOS"
     assert r.firmware == "9.9.9_0001"
     assert {k: r.settings[k] for k in ("WRP", "FDP", "DND")} == {"WRP": [1, 6, 1], "FDP": 1, "DND": [1, 1260, 420]}
-    assert set(r.settings) == set(settings.KEPT) and "TIME" not in r.settings and "VER" not in r.settings
+    assert set(r.settings) == set(settings.KEPT) and "VER" not in r.settings
+    assert r.settings["TIME"] == "Zone/Placeholder" and r.settings["MSG_ALERT"] == [1, 1, 0, 1]
     assert r.preference["cutting_height_cm"] == 5.5 and r.preference["mowing_mode"] == "efficient"
     assert r.per_zone is True and set(r.zone_preferences) == {1, 2}
     assert r.consumables[0] == {"name": "blades", "used_min": 600, "life_pct": 90}

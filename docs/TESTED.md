@@ -13,6 +13,15 @@ The owner checked the garden and gave the go. `commands` was on for the test win
   (too cold to charge) was not seen: the app's notices came through the vendor cloud before the add-on ran.
 - Not settled that evening: the map frame's orientation against the trail, the 1:4 layout and the error path.
 
+## Live, 12 Dec (version 0.6.0, Bluetooth reads only)
+
+The companion integration ran inside Home Assistant and reached the docked mower through the bedroom ESPHome proxy
+(about -80 dBm, MTU 185). Add-on in local mode with only `ble` on, then back to relay mode. `CFG` over Bluetooth:
+status 0, the same 24 keys as the Wi-Fi read. `DEV`: status 0 (data kept in the add-on). `PIN`: status 0, no
+lockout. `MISTA`: -1. Replies took 2 to 10 s. The proxy refused notification registrations (ESPHome error -2, out
+of memory, or -3), so the add-on read the characteristic after each write. The link let the mower go after 60 s
+idle; the mower stayed online over Wi-Fi throughout. No task, write or joystick frame was sent.
+
 ## Live, 10 Dec night (version 0.3.1, reads only)
 
 The mower was switched off. The add-on updated and started; the four alert entities were created. Offline away from

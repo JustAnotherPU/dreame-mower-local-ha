@@ -26,8 +26,9 @@ import sys
 import urllib.parse
 from types import SimpleNamespace
 
-from . import config, dnsd, entities, httpd, onboard, preflight, relay, supervisor, uploads, voice, web
+from . import config, dnsd, entities, httpd, onboard, preflight, relay, supervisor, tables, uploads, voice, web
 from . import mqtt_codec as m
+from .ble_link import BleLink
 from .broker import Broker, tls_context
 from .commands import Commands
 from .discovery import BASE, Discovery
@@ -273,10 +274,11 @@ async def start(cfg, root, host=None):
         web.without_supervisor()
         log.warning("no Supervisor token: the setup page is unreachable; /api/state answers loopback only")
     if cfg.relay:  # the vendor broker talks to the mower; the add-on only listens
-        cfg = dataclasses.replace(cfg, commands=False, settings_write=False, map_edit=False, schedule_edit=False)
+        cfg = dataclasses.replace(cfg, commands=False, settings_write=False, map_edit=False, schedule_edit=False,
+                                  **{f: False for f in tables.FAMILIES + tables.BLE_OPTIONS})
         log.warning("relay mode: the mower's session goes to the vendor broker and is recorded; commands, writes "
                     "and reads from the add-on are off")
-    for name in ("commands", "settings_write", "map_edit", "schedule_edit"):
+    for name in tables.OPTIONS + tables.BLE_OPTIONS:
         log.info("option %s is %s", name, "ON" if getattr(cfg, name) else "off")
     setup_mode = not (cfg.tls_cert_file and cfg.tls_key_file)
     tls = None if setup_mode else tls_context(cfg.tls_cert_file, cfg.tls_key_file)  # raises before anything listens
@@ -308,8 +310,16 @@ async def start(cfg, root, host=None):
                                  learn_ip=None if device_ip else store.set_robot_address)
     app.robot = robot = Robot(broker, commands=cfg.commands, settings_write=cfg.settings_write,
                               map_edit=cfg.map_edit, schedule_edit=cfg.schedule_edit, relay=cfg.relay,
-                              model=cfg.device_model)
+                              model=cfg.device_model, **{f: getattr(cfg, f) for f in tables.FAMILIES})
     robot.recorder = recorder = relay.Recorder(store.root, did=lambda: broker.did)
+    if cfg.ble is True and not cfg.relay:
+        if not cfg.ble_token or len(cfg.ble_token) < 12:
+            log.warning("ble is on but ble_token is empty or shorter than 12 characters: no Bluetooth link")
+        else:
+            robot.ble = BleLink(cfg.ble_token, lambda: broker.did,
+                                {o for o in tables.OPTIONS + tables.BLE_OPTIONS if getattr(cfg, o) is True})
+            await robot.ble.start(cfg.ble_port)
+            log.info("Bluetooth link: waiting for the companion integration on 127.0.0.1:%d", cfg.ble_port)
     if cfg.relay:
         own = {"127.0.0.1", "::1", cfg.advertise_host, pinned_local or "", *resolved, *(where["broker"] or ())} - {""}
         broker.relay = relay.Upstream(dns_names(cfg)[0], cfg.broker_port, own, cfg.upstream_host,
@@ -340,6 +350,9 @@ async def start(cfg, root, host=None):
             if m is not None:
                 robot.wifi_map = m
                 log.info("Wi-Fi coverage map received: %d x %d cells", m["cols"], m["rows"])
+            else:  # names are <did>_<hhmmss>.<suffix>
+                st = path.stat()
+                robot.note_upload(path.name.partition(".")[2], st.st_size, int(st.st_mtime))
         robot.wifi_map = uploads.latest_wifi(store.root)
         ups = uploads.Uploads(store.root, lambda: cfg.device_ip if cfg.device_ip not in ("", "any")
                               else store.robot_address()[0], stored)

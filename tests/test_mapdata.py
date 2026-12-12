@@ -72,8 +72,11 @@ def test_mpos_and_dock():
 
 
 def test_settings_pick_only_the_kept_keys():
-    picked = settings.pick({"WRP": [1, 8], "FDP": 1, "DND": [0, 1200, 480], "TIME": "x", "BAT": [1], "LANG": [2, 0]})
-    assert picked == {"WRP": [1, 8, 0], "FDP": 1, "DND": [0, 1200, 480], "LANG": [2, 0]}  # TIME dropped
+    picked = settings.pick({"WRP": [1, 8], "FDP": 1, "DND": [0, 1200, 480], "TIME": "Europe/Paris", "BAT": [1],
+                            "LANG": [2, 0], "MSG_ALERT": [1, 1], "VER": 3})
+    assert picked == {"WRP": [1, 8, 0], "FDP": 1, "DND": [0, 1200, 480], "LANG": [2, 0], "TIME": "Europe/Paris"}
+    for bad in ("../etc/passwd", "Europe/Paris;x", "", 3, "A" * 40):
+        assert "TIME" not in settings.pick({"TIME": bad})
     assert settings.pick({"WRP": ["1", 8], "FDP": "1", "DND": [0], "PATH": True}) == {"PATH": 1}
     assert settings.pick(None) == {}
 

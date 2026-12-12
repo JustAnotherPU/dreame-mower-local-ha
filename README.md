@@ -23,9 +23,9 @@ that same account. This add-on stands in for the cloud on your own network. The 
 Dreame's server, and Home Assistant gets about 50 entities over MQTT discovery, plus the garden map for cards. You
 don't install a custom integration.
 
-The add-on starts read-only. Commands, settings changes, schedule edits and map edits each have their own option, and
-all four are off until you turn them on. The mower stays on its stock firmware. To go back to the vendor cloud, you
-remove the DNS override and power-cycle the mower.
+The add-on starts read-only. Commands, settings changes, schedule edits and map edits each have their own option. So
+do four families of riskier tasks and the Bluetooth link. All of them are off until you turn them on. The mower stays
+on its stock firmware. To go back to the vendor cloud, you remove the DNS override and power-cycle the mower.
 
 > [!IMPORTANT]
 > You need a TLS certificate chain and key the mower accepts. The mower only trusts chains under the vendor's root,
@@ -95,9 +95,13 @@ The protocol notes are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 | Garden map | Zones, no-go areas, paths, dock, Wi-Fi coverage map, `/api/garden` | Tested |
 | Live run | Position, trail, task progress, mowed area, current zone | Only against a fake mower so far (no mowing in December) |
 | Commands | Start, pause, find; dock, stop returning and clear error while docked | Tested. Zone, edge and spot mowing not sent yet |
-| Settings | Every setting the app shows, each read back | Tested on 11/12, each changed and restored |
+| Settings | Every setting the app shows, each read back, plus message types, the time zone, daylight saving and weather adaptation | Tested on 11/12, each changed and restored; message types and time zone recorded from the app on 12/12; daylight saving and weather adaptation only against a fake mower |
 | Schedules | On and off, start time, whole plans with days and zones | Tested on 11/12 |
 | Map edits | No-go area, spot area, maintenance point, delete | Tested, each added, read back and deleted |
+| Option families | PIN and lock (`security`); map delete, backup, restore and building steps (`map_manage`); patrol, video switch, photos and person detection (`camera`); self-check and calibration (`maintenance`) | Only against a fake mower |
+| Any task or read | JSON `task` and `read` for any opcode or key on the allowlist, the answer as an event | Only against a fake mower |
+| Bluetooth | Wi-Fi setup, remote control and joystick, mapping steps, through a companion integration | Reads tested on the A1 Pro through an ESPHome proxy on 12/12. No task, write or joystick frame sent yet |
+| Other models | 4G signal, off-map alarm and live location, rain sensitivity, fill light, EdgeMaster, obstacle sensitivity, trimmer, rush mode and heights up to 10 cm, each offered only on the models that have it ([docs/PROTOCOL.md](docs/PROTOCOL.md#model-gates)) | Only against a fake mower. The A1 Pro has none of them |
 | Voice | Voice packs from the add-on's own copy | Tested with the internet blocked |
 | Uploads | The mower's file uploads answered locally, per-run log | Wi-Fi map tested; run detail not seen yet |
 | Setup page | Certificate, ports, DNS and MQTT checks | Tested on the test install |
@@ -138,9 +142,17 @@ A mower has blades and moves on its own, so everything sent to it goes through o
   side subscribes to nothing.
 - `commands`, `settings_write`, `schedule_edit` and `map_edit` each unlock one part. `settings_write` can turn off
   the child lock, the lift alarm and LiDAR obstacle avoidance.
+- Four family options each open their own set of riskier entries. `security` opens the PIN write and the lock task.
+  `map_manage` opens map clear, delete, backup and restore, map expansion and the mapping steps. `camera` opens
+  patrol, the video switch, photos, person detection and AI obstacles. `maintenance` opens the plan tasks, self-check,
+  cutter calibration, debug mode and the robotic arm of one MOVA model. A family's tasks need only its own option, and its
+  writes need `settings_write` too. So `map_manage` alone can delete the mower's map.
+- `ble` turns on the Bluetooth link. With it, `wifi_setup` lets Home Assistant change the mower's Wi-Fi network, and
+  `remote_control` (with `commands`) allows the remote control and the joystick. The mapping steps over Bluetooth
+  need `map_manage`.
 - Stop locks the A1 Pro until someone types the PIN on the mower. Use pause or dock in automations.
-- No code at all for deleting, backing up or restoring a whole map, and no writes of the PIN, the alarm or the lock
-  task.
+- Only these are never sent, whatever the options: a firmware update (task 8), reset (task 0), and a Bluetooth-only
+  opcode over MQTT. A Bluetooth-only opcode goes over the Bluetooth link or not at all.
 - Schedule changes keep a copy of the schedule first, and are refused while a task runs. Map edits are refused while a
   task runs.
 - In relay mode, firmware updates from the vendor are dropped by default (`relay_block_ota`).
@@ -154,8 +166,15 @@ mowing, the STOP button on the mower is the way to stop it.
 - No firmware updates while the mower is local. Switch back to the cloud for one.
 - The battery percentage can be wrong in the cold. It read 100 % on the station and 4 % a minute and a half later.
 - Remaining time stays unknown, the obstacle list stays empty, and weekly statistics are passed on raw.
-- The 3D map, the app's push notifications and remote access need the vendor cloud. The joystick and Wi-Fi setup
-  work over Bluetooth only.
+- The app's push notifications and remote access need the vendor cloud. Video streams go through the vendor's P2P
+  cloud service, so the add-on can turn the camera on but cannot show the video. The 3D map command and Relocate
+  after moving the station have not been tried on a mower.
+- Bluetooth needs the companion integration (`custom_components/mower_local_ble`, [docs/BLE.md](docs/BLE.md)) and a
+  Bluetooth adapter or ESPHome proxy within range of the mower. Reads over Bluetooth worked on the A1 Pro through a
+  proxy about -80 dBm away (12 Dec); a small ESP32 proxy may refuse notifications, and the add-on then reads replies
+  back. No task, write or joystick frame has been sent over Bluetooth; the joystick is not usable through a far proxy.
+- Nothing added in 0.6.0 and 0.6.1 has been tried as a command on a mower: the option families, the JSON `task`
+  action, the new writes, and the model-gated features (the A1 Pro has none of them).
 
 More in [addon/README.md](addon/README.md#what-does-not-work-yet) and [docs/TESTED.md](docs/TESTED.md).
 
@@ -208,11 +227,12 @@ power-cycle the mower ([addon/README.md](addon/README.md#rollback)).
 | [docs/TESTED.md](docs/TESTED.md) | What was tested on the mower, what wasn't |
 | [docs/FEATURES.md](docs/FEATURES.md) | Every function of the mower, what the add-on offers and the evidence |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | What the mower sends and expects |
+| [docs/BLE.md](docs/BLE.md) | The Bluetooth link and the companion integration |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 
 ## Development
 
-Python 3.12+, standard library only. 515 tests.
+Python 3.12+, standard library only. 628 tests.
 
 ```
 python -m venv .venv

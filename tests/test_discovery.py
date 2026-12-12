@@ -24,6 +24,9 @@ def _keys(obj):
             yield from _keys(v)
 
 
+ALL_KEYS = frozenset(e[3]["needs"] for e in discovery.ENTITIES.values() if "needs" in e[3])  # a mower with every key
+
+
 def test_configs_match_the_snapshots():
     snap = json.loads((FIXTURES / "discovery_snapshot.json").read_text())
     assert json.loads(json.dumps(discovery.configs(CFG, DID, "1.2.3_4567"))) == snap["off"]
@@ -45,15 +48,16 @@ def test_no_command_topic_with_options_off_and_unique_ids_kept():
 
 
 def test_options_on_add_commands_and_controls():
-    configs = discovery.configs(CFG_ON, DID)
+    configs = discovery.configs(CFG_ON, DID, None, ALL_KEYS)
     lawn = next(p for t, p in configs.items() if t.startswith("homeassistant/lawn_mower/"))
     assert lawn["start_mowing_command_topic"] == "~/mower/start" and lawn["dock_command_topic"] == "~/mower/dock"
-    assert all(p is not None for t, p in configs.items() if "relay_last_from_app" not in t)  # relay mode only
+    assert all(p is not None for t, p in configs.items()
+               if "relay_last_from_app" not in t and "camera_on" not in t)  # relay mode; the camera option
     subs = discovery.subscriptions(CFG_ON, DID)
     assert discovery.COMMAND_TOPIC in subs and f"mower_local/{DID}/set/set_dnd_window" in subs
     assert not any("+" in t or "#" in t for t in subs)  # exact topics: our own state topics never come back
     commands_only = discovery.subscriptions(Config(commands=True), DID)
-    assert not any("/set/" in t for t in commands_only) and len(commands_only) == 10  # 3 lawn, 6 buttons, JSON
+    assert not any("/set/" in t for t in commands_only) and len(commands_only) == 12  # 3 lawn, 8 buttons, JSON
 
 
 def test_states_from_the_docked_fixture():
@@ -143,3 +147,15 @@ def test_session_with_commands_subscribes_and_hands_on_only_live_messages():
     subs = [p for p in got if isinstance(p, m.Subscribe)]
     assert len(subs) == 1 and discovery.COMMAND_TOPIC in [t for t, _ in subs[0].topics]
     assert handed == [(discovery.COMMAND_TOPIC, b'{"action":"dock"}')]  # the retained start was dropped
+
+
+def test_an_entity_that_needs_a_cfg_key_waits_for_the_mower_to_report_it():
+    def shown(keys):
+        return {t.split("/")[2].removeprefix(f"mower_local_{DID}_").removesuffix("_local")
+                for t, p in discovery.configs(CFG_ON, DID, None, keys).items() if p is not None}
+    assert "set_daylight_saving" not in shown(None)  # CFG not read yet
+    assert "set_daylight_saving" not in shown(frozenset({"WRP", "FDP"}))  # a mower without the key
+    assert {"set_daylight_saving", "set_weather_forecast"} <= shown(frozenset({"DLS", "WRF"}))
+    assert "set_frost" in shown(None)  # entities without "needs" do not wait
+    for p in discovery.configs(CFG_ON, DID, None, frozenset({"DLS", "WRF"})).values():
+        assert p is None or "needs" not in p

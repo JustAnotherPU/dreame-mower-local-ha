@@ -11,7 +11,7 @@ import asyncio
 import json
 import logging
 
-from . import entities, settings
+from . import entities, settings, tables
 from . import mqtt_codec as m
 
 log = logging.getLogger(__name__)
@@ -34,7 +34,8 @@ ENTITIES = {
     "status": ("sensor", "Status", None, {"icon": "mdi:robot-mower"}),
     "error": ("sensor", "Error code", None, {"icon": "mdi:alert-circle-outline"}),
     "problem": ("sensor", "Error", None, {"icon": "mdi:alert-circle"}),
-    "notice": ("event", "Device code", None, {"event_types": ["error", "warning", "maintenance", "info", "alert", "cleared"],
+    "notice": ("event", "Device code", None, {"event_types": ["error", "warning", "maintenance", "info", "alert", "cleared",
+                                                                             "reply"],
                                               "icon": "mdi:bell-alert"}),
     "charging": ("sensor", "Charging state", None, {"icon": "mdi:battery-charging"}),
     "task": ("sensor", "Task", None, {"icon": "mdi:clipboard-text-outline"}),
@@ -90,17 +91,26 @@ ENTITIES = {
     "language": ("sensor", "Voice language", None, {"icon": "mdi:translate"}),
     "charging_window": ("binary_sensor", "Custom charging window", None, {"icon": "mdi:battery-clock"}),
     "rain_hold": ("binary_sensor", "Rain hold", None, {"icon": "mdi:weather-rainy"}),
+    "pin_locked": ("binary_sensor", "PIN locked", None, {"icon": "mdi:lock-alert"}),
+    "camera_on": ("binary_sensor", "Camera on", "camera", {"icon": "mdi:cctv"}),  # camera models (REC is in every CFG)
     "relay_last_from_app": ("sensor", "Relay last app command", "relay", {"icon": "mdi:swap-horizontal"}),
     "continue_from_stop": ("binary_sensor", "Continue from the stop point", None, {"icon": "mdi:play-pause"}),
+    "map3d_progress": ("sensor", "3D map progress", None, {"unit_of_measurement": "%", "icon": "mdi:cube-scan"}),
+    "time_zone": ("sensor", "Time zone", None, {"icon": "mdi:map-clock-outline"}),
+    "wifi_network": ("sensor", "Wi-Fi network", None, {"icon": "mdi:wifi", "entity_category": "diagnostic"}),
     "stop": ("button", "Stop", "commands", {"command_topic": "~/command/stop", "icon": "mdi:stop"}),
     "find": ("button", "Find", "commands", {"command_topic": "~/command/find", "icon": "mdi:bullhorn"}),
     "resume": ("button", "Resume", "commands", {"command_topic": "~/command/resume", "icon": "mdi:play"}),
     "stop_returning": ("button", "Stop returning", "commands", {"command_topic": "~/command/stop_returning",
                                                                 "icon": "mdi:home-remove"}),
+    "relocate": ("button", "Relocate after moving the station", "commands", {"command_topic": "~/command/relocate",
+                                                                              "icon": "mdi:home-search"}),
     "clear_error": ("button", "Clear error", "commands", {"command_topic": "~/command/clear_error",
                                                           "icon": "mdi:alert-remove"}),
     "mow_despite_rain": ("button", "Mow despite rain", "commands", {"command_topic": "~/command/mow_despite_rain",
                                                                     "icon": "mdi:weather-pouring"}),
+    "make_3d_map": ("button", "Make 3D map", "commands", {"command_topic": "~/command/make_3d_map",
+                                                          "icon": "mdi:cube-scan"}),
     "set_rain": ("switch", "Set rain protection", "settings_write", {"icon": "mdi:weather-pouring"}),
     "set_rain_delay": ("number", "Set rain delay", "settings_write", {"min": 0, "max": 24, "step": 1, "mode": "box",
                                                                       "unit_of_measurement": "h"}),
@@ -109,10 +119,23 @@ ENTITIES = {
     "set_dnd_window": ("text", "Set do not disturb window", "settings_write",
                        WINDOW),
     "set_lift_alarm": ("switch", "Set lift alarm", "settings_write", {"icon": "mdi:alarm-light"}),
+    "set_off_map_alarm": ("switch", "Set off-map alarm", "settings_write", {"icon": "mdi:map-marker-alert",
+                                                                             "needs": "cap:4g"}),
+    "set_location_report": ("switch", "Set real-time location", "settings_write", {"icon": "mdi:crosshairs-gps",
+                                                                                    "needs": "cap:4g"}),
+    "cellular_signal": ("sensor", "Cellular signal", None, {"icon": "mdi:signal-cellular-2", "unit_of_measurement": "bars",
+                                                           "needs": "cap:4g"}),
+    "set_rain_sensitivity": ("select", "Set rain sensitivity", "settings_write",
+                             {"options": ["low", "medium", "high"], "needs": "cap:rain_sensitivity"}),
+    "set_fill_light": ("switch", "Set fill light", "settings_write", {"icon": "mdi:lightbulb-on", "needs": "cap:fill_light"}),
     "set_child_lock": ("switch", "Set child lock", "settings_write", {"icon": "mdi:lock"}),
     "set_path_avoidance": ("switch", "Set obstacle avoidance on paths", "settings_write", {"icon": "mdi:road-variant"}),
     "set_navigation_path": ("select", "Set navigation path", "settings_write", {"options": ["direct", "varied"]}),
     "set_auto_recharge": ("switch", "Set back to the station when idle", "settings_write", {}),
+    "set_daylight_saving": ("switch", "Set daylight saving time", "settings_write",
+                            {"icon": "mdi:clock-time-four-outline", "needs": "DLS"}),
+    "set_weather_forecast": ("switch", "Set weather adaptation", "settings_write",
+                             {"icon": "mdi:weather-partly-rainy", "needs": "WRF"}),
     "set_ai_obstacle_photos": ("switch", "Set AI obstacle photos", "settings_write", {"icon": "mdi:camera-outline"}),
     "set_low_speed": ("switch", "Set low speed at night", "settings_write", {"icon": "mdi:speedometer-slow"}),
     "set_low_speed_window": ("text", "Set low speed window", "settings_write", WINDOW),
@@ -121,6 +144,11 @@ ENTITIES = {
     "set_voice_work_status": ("switch", "Set work status voice prompts", "settings_write", {"icon": "mdi:account-voice"}),
     "set_voice_special_status": ("switch", "Set special status voice prompts", "settings_write", {"icon": "mdi:account-voice"}),
     "set_voice_errors": ("switch", "Set error voice prompts", "settings_write", {"icon": "mdi:account-voice"}),
+    "set_messages_anomaly": ("switch", "Set anomaly messages", "settings_write", {"icon": "mdi:bell-alert"}),
+    "set_messages_error": ("switch", "Set error messages", "settings_write", {"icon": "mdi:bell-alert"}),
+    "set_messages_task": ("switch", "Set task messages", "settings_write", {"icon": "mdi:bell"}),
+    "set_messages_consumables": ("switch", "Set consumables messages", "settings_write", {"icon": "mdi:bell"}),
+    "sync_clock": ("button", "Sync clock and time zone", "settings_write", {"icon": "mdi:clock-check-outline"}),
     "set_volume": ("number", "Set volume", "settings_write", {"min": 0, "max": 100, "step": 1,
                                                               "unit_of_measurement": "%"}),
     "set_charging_window": ("switch", "Set custom charging window", "settings_write", {"icon": "mdi:battery-clock"}),
@@ -149,7 +177,13 @@ ENTITIES = {
     "set_obstacle_distance": ("select", "Set obstacle distance", "settings_write", {"options": ["10", "15", "20"]}),
     "set_edge_obstacle_avoidance": ("switch", "Set obstacle avoidance on edges", "settings_write", {}),
     "set_safe_edge": ("switch", "Set safe edge mowing", "settings_write", {}),
-    "set_turning": ("select", "Set turning method", "settings_write", {"options": ["efficient", "lawn care"]}),
+    "set_turning": ("select", "Set turning method", "settings_write", {"options": ["efficient", "lawn care"],
+                                                                      "needs": "cap:steering"}),
+    "set_edgemaster": ("switch", "Set EdgeMaster", "settings_write", {"needs": "cap:edgemaster"}),
+    "set_obstacle_sensitivity": ("select", "Set obstacle sensitivity", "settings_write",
+                                 {"options": ["off", "low", "medium", "high"], "needs": "cap:obstacle_sensitivity"}),
+    "set_trimmer": ("select", "Set trimmer attachment", "settings_write",
+                    {"options": ["not installed", "close", "edge"], "needs": "cap:trimmer"}),
     "reset_blades": ("button", "Reset blades", "settings_write", {"icon": "mdi:saw-blade"}),
     "reset_brush": ("button", "Reset station brush", "settings_write", {"icon": "mdi:brush"}),
     "reset_maintenance": ("button", "Reset maintenance", "settings_write", {"icon": "mdi:wrench"}),
@@ -158,7 +192,8 @@ MOWER_INDEPENDENT = ("online", "notice", "offline_away")  # must work while the 
 ATTRIBUTES = ("relay_last_from_app", "position", "progress", "current_zone", "problem", "rain_protection", "do_not_disturb", "schedules",
               "task", "obstacle_avoidance", "direction", "preference_mode", "blades_life", "brush_life",
               "maintenance_life", "total_area", "last_mission", "weekly", "night_low_speed", "lights",
-              "voice_prompts", "charging_window", "continue_from_stop", "wifi_signal")
+              "voice_prompts", "charging_window", "continue_from_stop", "wifi_signal", "map3d_progress",
+              "wifi_network")
 LAWN_COMMANDS = {"start_mowing_command_topic": "~/mower/start", "pause_command_topic": "~/mower/pause",
                  "dock_command_topic": "~/mower/dock"}
 
@@ -167,8 +202,11 @@ def base_topic(did):
     return f"{BASE}/{did}"
 
 
-def configs(cfg, did, firmware=None):
-    """{config topic: payload dict, or None for an entity whose option is off (published empty: removed)}."""
+def configs(cfg, did, firmware=None, keys=None):
+    """{config topic: payload dict, or None for an entity whose option is off (published empty: removed)}.
+
+    An entity whose extra names "needs" (a CFG key) is offered only once the mower's CFG is known to hold that key
+    (keys, a set of names): other models have settings the A1 Pro lacks, and a dead entity helps nobody."""
     base = base_topic(did)
     device = {"identifiers": [f"{BASE}_{did}"], "name": cfg.device_name, "manufacturer": cfg.manufacturer,
               "model": cfg.device_model}
@@ -178,7 +216,9 @@ def configs(cfg, did, firmware=None):
     for suffix, (component, name, option, extra) in ENTITIES.items():
         uid = f"{BASE}_{did}_{suffix}_local"
         topic = f"{cfg.discovery_prefix}/{component}/{uid}/config"
-        if option is not None and getattr(cfg, option) is not True:
+        extra = dict(extra)
+        needs = extra.pop("needs", None)
+        if option is not None and getattr(cfg, option) is not True or needs is not None and needs not in (keys or ()):
             out[topic] = None
             continue
         payload = {"~": base, "name": name, "unique_id": uid, "device": device,
@@ -210,7 +250,7 @@ def subscriptions(cfg, did):
         out += [e[3]["command_topic"].replace("~", base) for e in ENTITIES.values() if e[2] == "commands"]
     if cfg.settings_write is True:
         out += [f"{base}/set/{k}" for k, e in ENTITIES.items() if e[2] == "settings_write"]
-    if any(getattr(cfg, o) is True for o in ("commands", "settings_write", "map_edit")):
+    if any(getattr(cfg, o) is True for o in ("commands", "settings_write", "map_edit", "ble") + tables.FAMILIES):
         out.append(COMMAND_TOPIC)
     return out
 
@@ -278,13 +318,13 @@ class Discovery:
             if filters and self.on_command is not None:
                 w.write(m.build_subscribe(1, [(f, 0) for f in filters]))
                 log.info("listening for commands on %d topic filters", len(filters))
-            sent, firmware = {}, object()
+            sent, shown = {}, object()
             loop = asyncio.get_running_loop()
             last_out = loop.time()
             while True:
-                if firmware != self.robot.firmware:  # the device block carries the firmware version
-                    firmware = self.robot.firmware
-                    for topic, payload in configs(c, did, firmware).items():
+                if shown != (self.robot.firmware, self.robot.keys()):  # the device block carries the firmware;
+                    shown = (self.robot.firmware, self.robot.keys())        # some entities need a key or a capability
+                    for topic, payload in configs(c, did, *shown).items():
                         body = b"" if payload is None else json.dumps(payload, separators=(",", ":")).encode()
                         w.write(m.build_publish(topic, body, 0, None, retain=True))
                     w.write(m.build_publish(f"{base}/bridge", b"online", 0, None, retain=True))

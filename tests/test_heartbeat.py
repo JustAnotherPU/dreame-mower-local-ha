@@ -30,7 +30,7 @@ def test_serial_is_dropped_at_the_cache():
 def test_recorded_heartbeat_fits_the_mower_layout():
     hb = heartbeat.decode(RECORDED)
     assert hb == heartbeat.Heartbeat(battery=100, charging=False, main_state=0, task="idle", location="idle",
-                                     docking="in_station", wifi_dbm=-85)
+                                     docking="in_station", wifi_dbm=-85, lte=127)
     assert heartbeat.consistent(hb, 100) and not heartbeat.consistent(hb, 99)
     s = entities.states(docked())
     assert s["task"] == "idle" and s["remaining_minutes"] == entities.UNKNOWN  # no remaining-time field
@@ -75,3 +75,12 @@ def test_wifi_signal_sensor_from_the_heartbeat():
     value = list(RECORDED)
     value[17] = 0  # no signed reading in that byte
     assert heartbeat.decode(value).wifi_dbm is None
+
+
+def test_pin_and_camera_bits_of_byte_14():
+    v = list(RECORDED)
+    v[14] = v[14] | 0x20
+    hb = heartbeat.decode(v)
+    assert hb.pin_locked and not hb.camera_on and hb.location == heartbeat.decode(RECORDED).location
+    v[14] = v[14] | 0x80
+    assert heartbeat.decode(v).camera_on

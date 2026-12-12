@@ -10,7 +10,7 @@ Allowed only with commands=True:
             action 5:1 start, 5:2 stop, 5:3 dock, 5:4 pause, each with "in": []
             action 2:50 with in = [{"m": "a", "p": p, "o": o (, "d": ...)}] for an opcode of tables.TASKS opened by
             "commands" (resume, find, clear a code, stop returning, mow edges, zones or spot areas, go to a
-            maintenance point, switch map), p and d exactly as listed
+            maintenance point, switch map, make the 3D map), p and d exactly as listed
 Allowed only with settings_write=True:
             action 2:50 with in = [{"m": "s", "t": key, "d": ...}] for a key in tables.WRITES, d exactly as listed
 Allowed only with settings_write=True and schedule_edit=True:
@@ -18,10 +18,13 @@ Allowed only with settings_write=True and schedule_edit=True:
 Allowed only with map_edit=True:
             the tables.TASKS opcodes opened by "map_edit": enter and leave edit mode, rename a map, set or delete
             no-go areas, spot areas, maintenance points and ignore areas, rename, split or merge zones
+Allowed only with the family's own option (security, map_manage, camera, maintenance; all default off):
+            the tables.TASKS opcodes it opens, and with settings_write as well the tables.WRITES keys
+            tables.WRITE_FAMILY gives it (PIN; map delete, backup and restore; patrol and video; self-check)
 
-Nothing else, whatever the options say: no set_properties, no other action or task opcode (no map delete, mower-side
-map backup or restore, mapping, OTA, file pull, camera), no write of any other key. Each check returns a canonical
-copy built from the allowlist; the caller publishes that copy, never its own input.
+Nothing else, whatever the options say: no set_properties, no other action or task opcode (no OTA, no file pull
+but the voice pack, none of the Bluetooth-only opcodes), no write of any other key.
+Each check returns a canonical copy built from the allowlist; the caller publishes that copy, never its own input.
 """
 import math
 
@@ -167,6 +170,9 @@ def _settings_item(item, opened):
             table = tables.SCHEDULE_WRITES
         if not isinstance(key, str) or key not in table or set(item) != {"m", "t", "d"}:
             raise Denied("settings key not on the write allowlist")
+        family = tables.WRITE_FAMILY.get(key)
+        if family is not None and family not in opened:
+            raise Denied(f"write of {key} needs the {family} option as well")
         try:
             d = _check(item["d"], table[key])
         except _Bad:
@@ -175,20 +181,22 @@ def _settings_item(item, opened):
             raise Denied("BAT: the return level must be below the resume level")
         return {"m": mode, "t": key, "d": d}
     if mode == tables.TASK_MODE:
-        if not opened & {"commands", "map_edit", "settings_write"}:
-            raise Denied("tasks need the commands, map_edit or settings_write option")
+        if not opened - {"schedule_edit"}:
+            raise Denied("tasks need an option")
         return _task(item, opened)  # each task then needs its own option (tables.TASKS)
     raise Denied("unknown settings mode")
 
 
 def check_ctrl(method, params, did, commands=False, settings_write=False, map_edit=False, schedule_edit=False,
-               relay=False):
+               relay=False, security=False, map_manage=False, camera=False, maintenance=False):
     """Canonical params for one /ctrl/ request, or raise Denied. The options default to off; only True turns one on.
     relay=True (relay mode) refuses everything, reads included: only the vendor broker talks to the mower then."""
     if relay is not False:
         raise Denied("relay mode: the add-on sends nothing to the mower")
     opened = {name for name, on in (("commands", commands), ("settings_write", settings_write),
-                                    ("map_edit", map_edit), ("schedule_edit", schedule_edit)) if on is True}
+                                    ("map_edit", map_edit), ("schedule_edit", schedule_edit), ("security", security),
+                                    ("map_manage", map_manage), ("camera", camera), ("maintenance", maintenance))
+              if on is True}
     commands = "commands" in opened
     if not isinstance(did, str) or not did:
         raise Denied("no device id")
@@ -224,6 +232,54 @@ def check_ctrl(method, params, did, commands=False, settings_write=False, map_ed
         return {"did": did, "siid": pair[0], "aiid": pair[1],
                 "in": [_settings_item(items[0], opened)]}
     raise Denied("method not allowed")
+
+
+def check_ble(item, opened, relay=False):
+    """Canonical request item for the Bluetooth link (ble_link.py adds "q"), or raise Denied. opened: the names of
+    the options that are on. Everything the MQTT path allows, with the same options, plus tables.BLE_TASKS and
+    joystick frames with their own options; nothing at all without the ble option, nothing in relay mode."""
+    if relay is not False:
+        raise Denied("relay mode: the add-on sends nothing to the mower")
+    if type(opened) not in (set, frozenset):
+        raise Denied("opened: a set of option names")
+    opened = {o for o in opened if o in tables.OPTIONS + tables.BLE_OPTIONS}
+    if "ble" not in opened:
+        raise Denied("the Bluetooth link needs the ble option")
+    if not isinstance(item, dict):
+        raise Denied("one object")
+    if item.get("m") == "r":
+        if not {"remote_control", "commands"} <= opened:
+            raise Denied("joystick frames need the remote_control and commands options")
+        d = item.get("d")
+        if set(item) != {"m", "d"} or not isinstance(d, list) or len(d) != 5 or \
+                not all(_int(b) and 0 <= b <= 255 for b in d) or d[4] not in (0, 1):
+            raise Denied("joystick frame: [v_lo, v_hi, w_lo, w_hi, cut]")
+        v, w = (int.from_bytes(bytes(d[i:i + 2]), "little", signed=True) for i in (0, 2))
+        if abs(v) > tables.JOY_V or abs(w) > tables.JOY_W:
+            raise Denied("joystick speed out of range")
+        return {"m": "r", "d": list(d)}
+    o = item.get("o")
+    if item.get("m") == tables.TASK_MODE and _int(o) and o in tables.REMOTE_TASKS \
+            and not {"remote_control", "commands"} <= opened:
+        raise Denied(f"task {o} over Bluetooth needs the remote_control and commands options")
+    if item.get("m") == tables.TASK_MODE and _int(o) and o in tables.BLE_TASKS:
+        p, option, spec = tables.BLE_TASKS[o]
+        if option not in opened:
+            raise Denied(f"task {o} needs the {option} option")
+        try:
+            if spec is None:
+                if set(item) != {"m", "p", "o"} or item["p"] != p or not _int(item["p"]):
+                    raise _Bad
+                return {"m": tables.TASK_MODE, "p": p, "o": o}
+            if set(item) != {"m", "p", "o", "d"} or item["p"] != p or not _int(item["p"]):
+                raise _Bad
+            d = _check(item["d"], spec)
+            if o == 14 and any(len(d.get(k, "").encode()) > n for k, n in (("ssid", 32), ("passwd", 63))):
+                raise _Bad  # the mower counts bytes
+            return {"m": tables.TASK_MODE, "p": p, "o": o, "d": d}
+        except _Bad:
+            raise Denied(f"task {o}: p or data outside its allowlist") from None
+    return _settings_item(item, opened)
 
 
 def check_result(body, relay=False):

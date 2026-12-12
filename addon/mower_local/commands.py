@@ -15,6 +15,7 @@ import logging
 
 from . import codes, discovery, settings, tables
 from .broker import RobotOffline
+from .ble_link import LinkDown
 from .guard import Denied, fits
 from .robot import RobotError
 
@@ -22,13 +23,17 @@ log = logging.getLogger(__name__)
 
 URGENT = ("stop", "pause", "dock")
 PAYLOAD_MAX = 4096
-ERRORS = (Denied, RobotOffline, RobotError, TimeoutError)
-BUTTONS = ("start", "pause", "dock", "stop", "find", "resume", "stop_returning")
-JSON_COMMANDS = BUTTONS + ("mow_zones", "mow_edges", "mow_spots", "go_to_point", "switch_map", "clear_error")
+ERRORS = (Denied, RobotOffline, RobotError, TimeoutError, LinkDown)
+BUTTONS = ("start", "pause", "dock", "stop", "find", "resume", "stop_returning", "relocate")
+JSON_COMMANDS = BUTTONS + ("mow_zones", "mow_edges", "mow_spots", "go_to_point", "switch_map", "clear_error",
+                           "make_3d_map")
 JSON_WRITES = ("write", "set_preference", "set_schedule", "reset_consumable", "set_power", "set_schedule_start",
-               "set_schedule_tasks")
+               "set_schedule_tasks", "set_time_zone")
 SCHEDULE_MODES = {"all_area": 0, "zones": 1, "edges": 2}
 STALE_WAIT = 15.0  # s: a start or other non-urgent command that queued longer than this is dropped, not run late
+JSON_ANY = ("task", "read", "joystick")  # any allowlisted opcode or read key, the answer as a reply event;
+                                          # joystick frames over Bluetooth
+DEDICATED = (10, 16, 201, 204, 222) + tables.EDIT_OPS  # tasks that only run inside their own flow
 JSON_EDITS = ("rename_map", "set_nogo", "set_spot_area", "delete_item", "rename_zone", "split_zone", "merge_zones",
               "set_maintenance_point", "set_ignore_area")
 ITEM_TYPES = {"zone": 0, "nogo": 0, "path": 0, "spot": 1, "point": 3, "ignore_area": 4}  # 218 delete types
@@ -101,6 +106,8 @@ class Commands:
             return "clear_errors", None, None
         if rest == "command/mow_despite_rain":
             return "call", "mow_despite_rain", {}
+        if rest == "command/make_3d_map":
+            return "command", "make_3d_map", None  # the current map
         if rest.startswith("set/"):
             return self._set(rest[4:], payload.decode("utf-8", "replace").strip())
         return None
@@ -113,7 +120,7 @@ class Commands:
         except (ValueError, RecursionError):
             raise Refused("not JSON") from None
         action = msg.get("action") if isinstance(msg, dict) else None
-        if action not in JSON_COMMANDS + JSON_WRITES + JSON_EDITS:
+        if action not in JSON_COMMANDS + JSON_WRITES + JSON_EDITS + JSON_ANY:
             raise Refused("unknown action")
         args = {k: v for k, v in msg.items() if k != "action"}
         if action in BUTTONS:
@@ -160,16 +167,47 @@ class Commands:
             raise Refused("map_id: 1 to 8, as /api/garden numbers maps")
         return "command", "switch_map", map_id - 1
 
+    def _make_3d_map(self, map_id=None):
+        if map_id is not None and (type(map_id) is not int or not 1 <= map_id <= 8):
+            raise Refused("map_id: 1 to 8, as /api/garden numbers maps, or leave it out for the current map")
+        return "command", "make_3d_map", None if map_id is None else map_id - 1
+
     def _clear_error(self, code=None):
         if type(code) is not int or not 1 <= code <= 255:
             raise Refused("code: a device code number")
         return "command", "clear_error", code
 
+    def _task(self, o=None, d=None, via=None):
+        if type(o) is not int or o not in tables.TASKS and o not in tables.BLE_TASKS or o in DEDICATED:
+            raise Refused("o: an allowlisted task opcode (map edits, the 3D map and voice packs have their own actions)")
+        if via not in (None, "ble"):
+            raise Refused('via: "ble" or leave it out')
+        return "call", "json_task", {"o": o, "d": d, "via": via}  # the guard checks the option, p and d
+
+    def _read(self, key=None, d=None, via=None):
+        if not isinstance(key, str) or key not in tables.READS:
+            raise Refused("key: an allowlisted read key")
+        if via not in (None, "ble"):
+            raise Refused('via: "ble" or leave it out')
+        return "call", "json_read", {"key": key, "d": d, "via": via}
+
+    def _joystick(self, v=None, w=None, cut=0):
+        if not all(type(x) is int for x in (v, w)) or not -32768 <= v <= 32767 or not -32768 <= w <= 32767 \
+                or cut not in (0, 1) or type(cut) is not int:
+            raise Refused("v, w: whole numbers (the guard bounds them); cut: 0 or 1")
+        return "command", "joystick", (v, w, cut)
+
     def _write(self, key=None, d=None):
-        if not isinstance(key, str) or key in ("PRE", "CMS", "SCHDSV3", "ATA") or key in tables.SCHEDULE_WRITES \
-                or key == "BAT" and isinstance(d, dict) and d.get("type") == "power":
-            raise Refused("key: a settings key (PRE, CMS, ATA, battery levels and schedules have their own actions)")
+        if not isinstance(key, str) or key in ("PRE", "CMS", "SCHDSV3", "ATA", "TIME") \
+                or key in tables.SCHEDULE_WRITES or key == "BAT" and isinstance(d, dict) and d.get("type") == "power":
+            raise Refused("key: a settings key (PRE, CMS, ATA, TIME, battery levels and schedules have their own "
+                          "actions)")
         return "write", key, d  # the guard checks key and d against its allowlist
+
+    def _set_time_zone(self, tz=None):
+        if not isinstance(tz, str) or tables.TIME_ZONE.fullmatch(tz) is None:
+            raise Refused("tz: an IANA time zone name such as Europe/Paris")
+        return "call", "set_time_zone", {"tz": tz}
 
     def _set_preference(self, field=None, value=None, zone=0):
         if type(zone) is not int or zone != 0 and zone not in self._zone_ids():
@@ -177,7 +215,16 @@ class Commands:
         found = settings.pre_value(field, value)
         if found is None or not fits(found[1], tables.PRE_SLOTS[found[0]]):
             raise Refused(f"field: one of {', '.join(settings.PRE_FIELDS)}, with a valid value for it")
+        self._model_allows(field, found[1])
         return "preference", field, (value, zone)
+
+    def _model_allows(self, field, v):
+        if not settings.pre_allowed(field, v, self.robot.keys()):
+            raise Refused(f"{field}: this model has no such setting (or value)")
+
+    def _model_has(self, cap):
+        if cap not in self.robot.keys():
+            raise Refused("this model has no such setting")
 
     def _set_schedule(self, slot=None, on=None):
         if type(slot) is not int or not 1 <= slot <= 8 or type(on) is not bool:
@@ -322,9 +369,10 @@ class Commands:
         if suffix in ("set_dnd_window", "set_low_speed_window"):
             key = "DND" if suffix == "set_dnd_window" else "LOW"
             return "write", key, {"value": need(key, 3)[0], "time": self._window(text)}
-        if suffix in ("set_child_lock", "set_path_avoidance", "set_auto_recharge", "set_ai_obstacle_photos"):
+        if suffix in ("set_child_lock", "set_path_avoidance", "set_auto_recharge", "set_ai_obstacle_photos",
+                      "set_daylight_saving", "set_weather_forecast"):
             key = {"set_child_lock": "CLS", "set_path_avoidance": "PATH", "set_auto_recharge": "STUN",
-                   "set_ai_obstacle_photos": "AOP"}[suffix]
+                   "set_ai_obstacle_photos": "AOP", "set_daylight_saving": "DLS", "set_weather_forecast": "WRF"}[suffix]
             return "write", key, {"value": _onoff(text)}
         if suffix == "set_navigation_path":
             if text not in ("direct", "varied"):
@@ -332,6 +380,19 @@ class Commands:
             return "write", "PROT", {"value": int(text == "varied")}
         if suffix == "set_lift_alarm":
             return "call", "set_lift_alarm", {"on": bool(_onoff(text))}
+        if suffix in ("set_off_map_alarm", "set_location_report"):
+            return "call", "set_anti_theft", {"slot": 1 if suffix == "set_off_map_alarm" else 2,
+                                              "on": bool(_onoff(text))}
+        if suffix == "set_rain_sensitivity":
+            self._model_has("cap:rain_sensitivity")
+            if text not in settings.RAIN_SENSITIVITY:
+                raise Refused("low, medium or high")
+            w = need("WRP", 2)
+            return "write", "WRP", {"value": w[0], "time": w[1], "sen": settings.RAIN_SENSITIVITY.index(text)}
+        if suffix == "set_fill_light":
+            self._model_has("cap:fill_light")
+            lit = need("LIT", 8)
+            return "write", "LIT", {"value": lit[0], "time": lit[1:3], "light": lit[3:7], "fill": _onoff(text)}
         if suffix in ("set_recharge_at", "set_resume_at", "set_resume_after_charging"):
             arg = {"set_recharge_at": "recharge", "set_resume_at": "resume",
                    "set_resume_after_charging": "resume_after"}[suffix]
@@ -352,6 +413,12 @@ class Commands:
             voice = list(need("VOICE", 4)[:4])
             voice[settings.VOICE_PROMPTS.index(suffix[10:])] = _onoff(text)
             return "write", "VOICE", {"value": voice}
+        if suffix.startswith("set_messages_") and suffix[13:] in settings.MESSAGE_TYPES:
+            alert = list(need("MSG_ALERT", 4)[:4])
+            alert[settings.MESSAGE_TYPES.index(suffix[13:])] = _onoff(text)
+            return "write", "MSG_ALERT", {"value": alert}
+        if suffix == "sync_clock":
+            return "call", "set_time_zone", {}
         if suffix == "set_volume":
             return "write", "VOL", {"value": self._number(text)}
         if suffix == "set_charging_window":
@@ -369,13 +436,15 @@ class Commands:
             return "reset", suffix[6:], None
         if suffix.startswith("set_") and suffix[4:] in settings.PRE_FIELDS:
             field = suffix[4:]
-            value = text if field in ("mowing_mode", "direction", "turning") or text in ON_OFF else self._number(
+            value = text if field in ("mowing_mode", "direction", "turning", "obstacle_sensitivity", "trimmer") \
+                or text in ON_OFF else self._number(
                 text, whole=field != "cutting_height")
             if field in ("obstacle_height", "obstacle_distance"):
                 value = int(value)
             found = settings.pre_value(field, value)
             if found is None or not fits(found[1], tables.PRE_SLOTS[found[0]]):
                 raise Refused("value not valid for this setting")
+            self._model_allows(field, found[1])
             return "preference", field, (value, 0)
         raise Refused("unknown setting")
 
@@ -400,13 +469,14 @@ class Commands:
 
     async def _run(self, kind, name, arg):
         r = self.robot
-        urgent = kind == "command" and name in URGENT  # stopping never queues behind an edit or a write
+        urgent = kind == "command" and name in URGENT + ("joystick",)  # stopping and steering never queue
         queued = asyncio.get_running_loop().time()
         async with contextlib.nullcontext() if urgent else self._lock:
             if kind == "command" and asyncio.get_running_loop().time() - queued > STALE_WAIT:
                 log.warning("command %s dropped: it waited too long behind another call", name)
                 return
-            log.info("%s %s from Home Assistant%s", kind, name, f" ({arg})" if kind == "command" and arg else "")
+            if name != "joystick":  # up to 20 frames a second
+                log.info("%s %s from Home Assistant%s", kind, name, f" ({arg})" if kind == "command" and arg else "")
             try:
                 if kind == "command":
                     result = await r.command(name, arg)

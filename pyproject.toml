@@ -1,6 +1,6 @@
 [project]
 name = "dreame-mower-local"
-version = "0.5.19"
+version = "0.6.1"
 description = "Local stand-in for the Dreame cloud so Dreame and MOVA robot mowers work with Home Assistant"
 license = "MIT"
 requires-python = ">=3.12"

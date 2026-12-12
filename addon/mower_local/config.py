@@ -51,6 +51,15 @@ class Config:
     settings_write: bool = _opt("bool", False)
     schedule_edit: bool = _opt("bool", False)  # with settings_write: change the start time of a schedule task
     map_edit: bool = _opt("bool", False)  # no-go, spot and zone edits, map rename: changes the mower's map
+    security: bool = _opt("bool", False)  # PIN (with settings_write) and the lock task
+    map_manage: bool = _opt("bool", False)  # map delete, clear, backup, restore, learning and building steps
+    camera: bool = _opt("bool", False)  # camera models: patrol, video, photos, person detection, AI obstacles
+    maintenance: bool = _opt("bool", False)  # reset, self-check, calibration, debug, the robotic arm
+    ble: bool = _opt("bool", False)  # the Bluetooth link through the companion integration (docs/BLE.md)
+    wifi_setup: bool = _opt("bool", False)  # with ble: add, switch or delete the mower's Wi-Fi network
+    remote_control: bool = _opt("bool", False)  # with ble and commands: remote control and joystick frames
+    ble_port: int = _opt("port", 19978)  # loopback port the companion integration connects to
+    ble_token: str = _opt("str?", "", secret=True)  # the integration must give it; empty: no link
     mode: str = _opt(("local", "relay"), "local")  # relay: pass the mower's session to the vendor broker, record it
     upstream_host: str = _opt("str?", "")  # relay: the vendor broker's IPv4; empty: asked of a public resolver
     upstream_fingerprint: str = _opt("str?", "")  # relay: sha256 of the vendor broker's certificate, checked

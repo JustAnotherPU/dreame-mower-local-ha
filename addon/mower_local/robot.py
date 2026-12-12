@@ -15,7 +15,7 @@ import json
 import logging
 import time
 
-from . import codes, heartbeat, mapdata, pose, settings, tables, uploads
+from . import capabilities, codes, heartbeat, mapdata, pose, settings, tables, uploads
 from .broker import RobotOffline
 from .guard import BLOCK, Denied, check_ctrl, check_result
 
@@ -30,6 +30,11 @@ RUN_SAMPLES_MAX = 2000  # battery samples kept for one task (a poll every few se
 VOICE_TIMEOUT = 300.0  # inferred: s for the mower to fetch a voice pack (a few MB) and report 100
 VOICE_STALL = 30  # 0 % pushes in a row (one a second) before the fetch counts as failed: the host is unreachable
 ACK_TIMEOUT = 30.0  # s to wait for the TASK push that confirms a map edit
+MAP3D_POLL = 8.0  # s without a 2:54 push before 2:54 is read (the vendor app's interval)
+# inferred: the app sets no end we know of. A point cloud of one garden should take minutes; 15 min leaves room for a
+# large garden and stops the 8 s reads of a job whose end never comes (the mower offline, 99:20 never pushed)
+MAP3D_TIMEOUT = 900.0
+WIFI_LIST_MAX = 16  # networks kept from NET
 TRAIL_PAGES = 20  # MITRC pages read per poll at most
 WORKING = (1, 3, 5)  # 2:1 mowing, paused, returning: a task is under way
 CLOCK_SANE = (1735689600, 4102444800)  # 2025-01-01 .. 2100-01-01: outside, the host clock is wrong; do not pass it on
@@ -46,6 +51,9 @@ MISSION_RESULTS = {1: "finished", 2: "unfinished", 3: "interrupted"}
 
 
 ALERTS = ("charge_paused_cold", "battery_low", "battery_dropping", "offline_away")
+
+
+REPLY_MAX = 2000  # characters of a reply's data put on the event; longer ones are only announced
 
 
 class RobotError(Exception):
@@ -74,6 +82,12 @@ def _msg_id(msg, body):
         if type(v) is int and v >= 0:
             return v
     return None
+
+
+class _Shape:
+    """An answer to announce by its shape only (robot._reply)."""
+    def __init__(self, value):
+        self.value = value
 
 
 def _shape(value):
@@ -105,11 +119,15 @@ def _out(result):
 class Robot:
     def __init__(self, broker, clock=time.time, poll_delay=POLL_DELAY, poll_interval=POLL_INTERVAL,
                  commands=False, settings_write=False, map_interval=MAP_INTERVAL, map_edit=False, schedule_edit=False,
-                 relay=False, model="dreame.mower.g2540d"):
+                 relay=False, model="dreame.mower.g2540d", **families):
         self.broker, self._clock, self.model = broker, clock, model
         self._voice_done = None  # future: the voice pack download reached 100
         self._voice_zeros, self._voice_moved = 0, False
         self.wifi_map = None  # the mower's last Wi-Fi coverage map (uploads.wifi_map), shown on the Wi-Fi sensor
+        self.wifi = None  # _wifi(NET): {"current": ssid, "networks": [{"ssid", "rssi"}]}
+        self.map3d = {"state": None, "progress": None, "exists": None, "file": None}  # the last 3D map job
+        self._map3d_event = None  # set on each 2:54 value while a job is followed
+        self._map3d_started, self._map3d_moved = None, False  # unix s task 10 was sent; a value under 100 came
         self.upload_base = None  # () -> "http://host:port" of the upload server (uploads.py); None: no answer
         self.voice_source = None  # async (model, index) -> pack URL (voice.VoicePacks.url); None: the vendor's
         self.polling_stopped = False  # the poll loop died: entities go unavailable rather than show stale values
@@ -117,6 +135,11 @@ class Robot:
         self._poll_delay, self._poll_interval, self._map_interval = poll_delay, poll_interval, map_interval
         self.commands, self.settings_write = commands is True, settings_write is True  # handed to the guard as is
         self.map_edit = map_edit is True
+        if set(families) - set(tables.FAMILIES):
+            raise TypeError("unknown option")
+        self.families = {f: families.get(f) is True for f in tables.FAMILIES}  # handed to the guard
+        self.ble = None  # ble_link.BleLink when the Bluetooth link is on
+        self.lte_seen = False  # a heartbeat has reported a 4G module
         self.schedule_edit = schedule_edit is True
         self.relay = relay is not False  # relay mode: no poll and no send; state comes from what passes by
         self.recorder = None  # relay mode: the relay.Recorder, for the Relay last app command sensor
@@ -125,6 +148,7 @@ class Robot:
         self.remember_firmware = lambda fw: None  # __main__: persist it
         self.last_seen = None
         self.settings = {}  # settings.KEPT keys of CFG only
+        self.cfg_keys = None  # the names of every key the mower's CFG holds (no values); None until CFG is read
         self.preference = {}  # settings.preference() of the current map
         self.schedules = None  # settings.schedules() of the current map
         self.garden = None  # mapdata.garden() of the current map
@@ -171,6 +195,13 @@ class Robot:
     def online(self):
         return self.broker.robot_online and not self.polling_stopped
 
+    def keys(self):
+        """The mower's CFG key names and its capability flags (capabilities.py): what discovery's "needs" checks."""
+        hb = self.heartbeat()
+        if hb is not None and capabilities.has_module(hb.lte):
+            self.lte_seen = True  # latched: a heartbeat that drops out must not take the 4G entities away
+        return frozenset(self.cfg_keys or ()) | capabilities.flags(self.model, self.firmware, self.lte_seen)
+
     def heartbeat(self):
         """The decoded 1:1 heartbeat when it agrees with the 3:1 battery, else None (heartbeat.py says why)."""
         hb = heartbeat.decode(self.cache.get(tables.HEARTBEAT))
@@ -183,7 +214,9 @@ class Robot:
                  for (s, p), v in self.cache.items()}
         hb = self.heartbeat()
         return {"online": self.online, "last_seen": self.last_seen, "firmware": self.firmware, "properties": props,
-                "heartbeat": None if hb is None else hb.__dict__, "settings": self.settings,
+                "heartbeat": None if hb is None else hb.__dict__,
+                # the time zone hints at where the owner lives: the Time zone entity has it, this snapshot does not
+                "settings": {k: v for k, v in self.settings.items() if k != "TIME"},
                 "preference": self.preference, "schedules": self.schedules, "events": self.events,
                 "garden": None if self.garden is None else mapdata.summary(self.garden),
                 "position_source": None if self.position is None else self.position["source"],
@@ -193,6 +226,7 @@ class Robot:
                 "stop_points": None if self.stop_points is None else len(self.stop_points),
                 "missions": len(self.worklog),
                 "commands": self.commands, "settings_write": self.settings_write, "map_edit": self.map_edit,
+                **self.families,
                 "schedule_edit": self.schedule_edit}
 
     # ---------------------------------------------------------------- mower-bound
@@ -313,7 +347,7 @@ class Robot:
         """Everything read every MAP_INTERVAL besides the map: preferences, schedules, consumables, totals, rain hold,
         obstacles and stop points. One failed read does not stop the others."""
         index = self.map_index
-        steps = [self.read_consumables, self.read_totals, self.read_rain]
+        steps = [self.read_consumables, self.read_totals, self.read_rain, self.read_wifi]
         if index is not None:
             steps = [self.read_preferences, self.read_schedules, self.read_obstacles, self.read_stop_points] + steps
         for step in steps:
@@ -365,6 +399,12 @@ class Robot:
         end = d.get("endTime") if r in (None, 0) and isinstance(d, dict) else None
         self.rain_until = end if type(end) is int else None
 
+    async def read_wifi(self):
+        """NET: the network the mower is on and the networks it lists. The reply is cut down to SSIDs and signal
+        strengths here, the first place it is looked at; nothing else of it is logged, kept or published."""
+        r, d = await self.read_setting("NET")
+        self.wifi = _wifi(d) if r in (None, 0) else None
+
     async def read_obstacles(self):
         r, d = await self.read_setting("OBS", {"idx": self.map_index})
         self.obstacles = mapdata.obstacles(d) if r in (None, 0) else []
@@ -403,6 +443,7 @@ class Robot:
         r, cfg = await self.read_setting("CFG")
         if r in (None, 0) and isinstance(cfg, dict):
             self.settings = settings.pick(cfg)
+            self.cfg_keys = frozenset(k for k in cfg if isinstance(k, str) and k.isalnum() and len(k) <= 16)
 
     async def read_position(self):
         r, d = await self.read_setting("MPOS")
@@ -416,18 +457,65 @@ class Robot:
         return await self.setting({"m": tables.TASK_MODE, "p": p, "o": o} if d is None else
                                   {"m": tables.TASK_MODE, "p": p, "o": o, "d": d})
 
+    async def json_read(self, key, d=None, via=None):
+        """Any allowlisted read, its answer as a reply notice (the event entity). Private answers (tables.PRIVATE_READS)
+        and long ones are announced without their data. via "ble": over the Bluetooth link."""
+        item = {"m": tables.READ_MODE, "t": key} if d is None else {"m": tables.READ_MODE, "t": key, "d": d}
+        r, out = await self._ble(item) if via == "ble" else await self.setting(item)
+        self._reply({"read": key, **({"via": "ble"} if via == "ble" else {})}, r,
+                    out if key in tables.PUBLIC_READS else None if key in tables.PRIVATE_READS else _Shape(out))
+        return r, None
+
+    async def json_task(self, o, d=None, via=None):
+        """Any allowlisted task (the guard checks its option, p and d), its answer as a reply notice. Bluetooth-only
+        opcodes, and any with via "ble", go over the Bluetooth link."""
+        if o in tables.BLE_TASKS or via == "ble":
+            p = (tables.BLE_TASKS.get(o) or tables.TASKS.get(o) or (0,))[0]
+            r, out = await self._ble({"m": tables.TASK_MODE, "p": p, "o": o, **({} if d is None else {"d": d})})
+        else:
+            r, out = await self.task(o, d)
+        self._reply({"task": o, **({"via": "ble"} if via == "ble" or o in tables.BLE_TASKS else {})}, r,
+                    None if o == 14 or out is None else _Shape(out))  # task answers: their shape only
+        return r, out
+
+    async def joystick(self, v, w, cut=0):
+        """One joystick frame over Bluetooth (the guard bounds it). The caller keeps sending while the stick is off
+        centre and sends 0, 0 to stop, as the app does."""
+        b = [*int(v).to_bytes(2, "little", signed=True), *int(w).to_bytes(2, "little", signed=True), int(cut)]
+        await self._ble({"m": "r", "d": b})
+
+    async def _ble(self, item):
+        if self.ble is None:
+            raise Denied("no Bluetooth link: turn on ble and set ble_token, then add the companion integration")
+        result = await self.ble.request(item)
+        return (None, None) if result is None else result
+
+    def _reply(self, what, r, d):
+        if isinstance(d, _Shape):
+            self.notices.append({"event_type": "reply", **what, "r": r, "shape": _shape(d.value)})
+            return
+        text = json.dumps(d, separators=(",", ":"))
+        extra = {} if d is None else {"d": d} if len(text) <= REPLY_MAX else {"too_large": len(text)}
+        self.notices.append({"event_type": "reply", **what, "r": r, **extra})
+
     async def command(self, name, arg=None):
-        """One mower command. Plain actions: start, stop, dock, pause. Tasks: resume, find, stop_returning, and with
+        """One mower command. Plain actions: start, stop, dock, pause. Tasks: resume, find, stop_returning, relocate
+        (the mower leaves the dock to find a moved station), and with
         an argument mow_zones (zone ids), mow_edges ([zone, contour] pairs), mow_spots (spot ids), go_to_point (point
-        ids), switch_map (map index), clear_error (one code). The guard refuses all of them while commands is off."""
+        ids), switch_map (map index), clear_error (one code), make_3d_map (map index, None for the current map). The
+        guard refuses all of them while commands is off."""
         if name in tables.PLAIN_ACTIONS:
             siid, aiid = tables.PLAIN_ACTIONS[name]
             return await self.call("action", {"siid": siid, "aiid": aiid, "in": []})
-        simple = {"resume": 5, "find": 9, "stop_returning": 13}
+        simple = {"resume": 5, "find": 9, "stop_returning": 13, "relocate": 19}
         if name in simple:
             return await self.task(simple[name])
         with_arg = {"mow_zones": (102, "region"), "mow_edges": (101, "edge"), "mow_spots": (103, "area"),
                     "go_to_point": (109, "point"), "switch_map": (200, "idx"), "clear_error": (11, "fault")}
+        if name == "make_3d_map":
+            return await self.make_3d_map(arg)
+        if name == "joystick":
+            return await self.joystick(*arg)
         if name in with_arg:
             o, field = with_arg[name]
             result = await self.task(o, {field: arg})
@@ -436,11 +524,107 @@ class Robot:
             return result
         raise Denied("unknown command")
 
+    async def make_3d_map(self, index=None):
+        """Task 10 for one map (the current one by default), then its progress followed in the background: 2:54
+        pushes, 2:54 read after MAP3D_POLL s without one, until 100 %, a 99:20 push or MAP3D_TIMEOUT. OBJ is read
+        before and after; only whether it names a file is logged. Returns as soon as the mower answered the task."""
+        if not self.commands:
+            raise Denied("the 3D map needs the commands option")  # before the OBJ read
+        if self.map3d["state"] == "running":
+            raise Denied("a 3D map is already being made")
+        index = self.map_index if index is None else index
+        if index is None:
+            raise Denied("no map")
+        await self._read_obj("before")
+        self.map3d = {"state": "running", "progress": 0, "exists": self.map3d["exists"], "file": None}
+        self._map3d_event, self._map3d_started, self._map3d_moved = asyncio.Event(), self._clock(), False
+        try:
+            r, d = await self.task(10, {"idx": index})
+        except BaseException:
+            self.map3d["state"] = "failed"
+            raise
+        if r not in (None, 0):
+            self.map3d["state"] = "failed"
+        else:
+            self._spawn(self._follow_3d())
+        return r, d
+
+    async def _follow_3d(self):
+        loop = asyncio.get_running_loop()
+        end = loop.time() + MAP3D_TIMEOUT
+        while self.map3d["state"] == "running":  # _on_state ends it too ("interrupted")
+            left = end - loop.time()
+            if left <= 0:
+                self.map3d["state"] = "timeout"
+                log.warning("3D map: no end after %d s", MAP3D_TIMEOUT)
+                return
+            self._map3d_event.clear()
+            try:
+                await asyncio.wait_for(self._map3d_event.wait(), min(MAP3D_POLL, left))
+            except TimeoutError:
+                try:
+                    await self.get_properties([tables.MAP3D_PROGRESS])
+                except (RobotError, RobotOffline, TimeoutError, Denied) as e:
+                    log.info("3D map progress not read: %s", type(e).__name__)
+        if self.map3d["state"] == "done":
+            await self._read_obj("after")
+
+    async def _read_obj(self, when):
+        """OBJ type 3dmap: whether the mower names a stored 3D map. The name itself is never logged or kept."""
+        try:
+            r, d = await self.read_setting("OBJ", {"type": "3dmap"})
+        except (RobotError, RobotOffline, TimeoutError) as e:
+            log.info("3D map %s the job: OBJ not read (%s)", when, type(e).__name__)
+            return
+        name = d.get("name") if r in (None, 0) and isinstance(d, dict) else None
+        names = name.values() if isinstance(name, dict) else name if isinstance(name, list) else [name]
+        self.map3d["exists"] = any(isinstance(v, str) and v for v in names)
+        log.info("3D map %s the job: %s", when, "the mower has one" if self.map3d["exists"] else "none on the mower")
+
+    def _map3d_value(self, v, pushed):
+        """One 2:54 value (push or read). 100 ends the job when pushed, or when read after a lower value was seen
+        in this job: a stale 100 left from an earlier job must not end a new one."""
+        job = self.map3d
+        if job["state"] is None or type(v) is not int or not 0 <= v <= 100 or v == 100 and not (
+                pushed or self._map3d_moved):
+            return
+        if v != job["progress"]:
+            log.info("3D map: %d %%", v)
+        job["progress"] = v
+        if v == 100:
+            self._map3d_end("100 %")
+        self._map3d_moved = self._map3d_moved or v < 100
+        if self._map3d_event is not None:
+            self._map3d_event.set()
+
+    def _map3d_end(self, why):
+        if self.map3d["state"] in ("running", "interrupted"):
+            self.map3d["state"], self.map3d["progress"] = "done", 100
+            log.info("3D map finished (%s)", why)
+        if self._map3d_event is not None:
+            self._map3d_event.set()
+
+    def note_upload(self, suffix, size, at):
+        """A stored upload that is not the Wi-Fi map: taken as the 3D map's file when it came after task 10."""
+        # shortcut: the 3D map's suffix is not known, so any upload after the job but a .txt (the log the mower sends
+        # at connect) counts, a task detail included; narrow it to the suffix once one is seen
+        if self._map3d_started is not None and self.map3d["state"] != "failed" and at >= int(self._map3d_started) \
+                and not suffix.endswith("txt"):
+            self.map3d["file"] = {"suffix": suffix[:24], "bytes": size, "at": at}
+
     async def write_setting(self, key, data):
         """One settings write (m "s"), then CFG read again. The guard refuses it while settings_write is off."""
         r, _ = await self.setting({"m": tables.WRITE_MODE, "t": key, "d": data})
         await self.read_cfg()
         return r
+
+    async def set_time_zone(self, tz=None):
+        """TIME as the vendor app writes it: a zone (the mower's current one by default) and this host's clock, taken
+        now so a queued call never sets a stale time."""
+        tz = self.settings.get("TIME") if tz is None else tz
+        if not isinstance(tz, str):
+            raise RobotError("time zone not read from the mower yet")
+        return await self.write_setting("TIME", {"tz": tz, "time": int(self._clock())})
 
     async def _cfg_now(self, key):
         """CFG read now (never the cached copy) and the record of one key, or RobotError."""
@@ -508,12 +692,19 @@ class Robot:
             self._voice_done = None
 
     async def set_lift_alarm(self, on):
-        """Anti-theft record: ATA read first, slot 0 set, the off-map and location slots (1, 2: Link Module only)
-        forced to 0, the whole record written and read back."""
+        return await self.set_anti_theft(0, on)
+
+    async def set_anti_theft(self, slot, on):
+        """Anti-theft record: ATA read first, one slot set (0 lift alarm, 1 off-map alarm, 2 location report; 1 and 2
+        need a 4G module), the other slots kept as read, the whole record written and read back."""
+        if slot not in (0, 1, 2):
+            raise Denied("anti-theft slot: 0, 1 or 2")
+        if slot and on and "cap:4g" not in self.keys():  # turning one off always works
+            raise Denied("the off-map alarm and the location report need a 4G module")
         record = await self._cfg_now("ATA")
         if len(record) < 3:
             raise RobotError("ATA not readable")
-        record[0], record[1], record[2] = int(bool(on)), 0, 0
+        record[slot] = int(bool(on))
         return await self._write_record("ATA", {"value": record}, record)
 
     def rain_hold(self):
@@ -551,6 +742,8 @@ class Robot:
         if index is None or found is None:
             raise Denied("unknown preference field or value, or no map")
         slot, v = found
+        if not settings.pre_allowed(field, v, self.keys()):
+            raise Denied(f"{field}: this model has no such setting (or value)")
         r, record = await self.read_setting("PRE", {"idx": index, "region": zone})
         if r not in (None, 0) or not isinstance(record, list) or len(record) <= slot:
             raise RobotError("preference record not readable")
@@ -749,7 +942,7 @@ class Robot:
         if did is None or not self.broker.robot_reachable(topic):
             raise RobotOffline("mower not connected or not subscribed to /ctrl/")
         safe = check_ctrl(method, params, did, commands=self.commands, settings_write=self.settings_write,
-                          map_edit=self.map_edit, schedule_edit=self.schedule_edit, relay=self.relay)
+                          map_edit=self.map_edit, schedule_edit=self.schedule_edit, relay=self.relay, **self.families)
         rid = next(self._ids)
         # measured on the A1 Pro: it answers with the envelope's did a number and the items' did a string
         envelope = {"mid": next(self._mids), "did": int(did), "id": rid, "method": method, "from": "userIot",
@@ -774,6 +967,8 @@ class Robot:
                 fut.set_exception(RobotOffline("mower connection changed"))
         for task in list(self._tasks):
             task.cancel()
+        if self.map3d["state"] == "running":  # its follower was just cancelled; pushes can still finish it
+            self.map3d["state"] = "interrupted"
         if online and not self.relay:
             self._info_read, self._next_map, self.polling_stopped = False, 0.0, False
             self._spawn(self._poll())
@@ -915,6 +1110,13 @@ class Robot:
                                                       "unreachable?)"))
                     self._voice_moved = self._voice_moved or type(v) is int and v < 100
                 continue
+            if key == tables.MAP3D_PROGRESS:
+                self._map3d_value(it["value"], pushed=not need_code)
+                continue
+            if key == tables.MAP3D_DONE:  # the value is not looked at
+                if not need_code:
+                    self._map3d_end("99:20")
+                continue
             if key not in tables.KEPT:  # anything else, the serial included, is dropped here
                 continue
             if key == tables.POWER_OFF and it["value"] == 1 and not need_code:
@@ -1003,7 +1205,7 @@ class Robot:
                 suffix = params.get("suffix") if isinstance(params, dict) else None
                 reply = uploads.presign_reply(suffix, self.upload_base(), self.broker.did, self._clock())
                 if reply is None:
-                    log.info("upload address not given: suffix not plain")
+                    log.info("upload address not given: %s", uploads.refusal(suffix))
                 else:
                     log.info("upload address given for a .%s file", suffix)
                     self._send_result(rid, reply)
@@ -1037,6 +1239,20 @@ class Robot:
             fut.set_exception(RobotError(str(_shape(body["error"]))))
         else:
             fut.set_result(body.get("result"))
+
+
+def _ssid(v):
+    return v[:32] if isinstance(v, str) and v and v.isprintable() else None
+
+
+def _wifi(d):
+    """NET's answer as {"current": ssid, "networks": [{"ssid", "rssi"}]}, built from those two fields only, or None."""
+    if not isinstance(d, dict):
+        return None
+    rows = d.get("list") if isinstance(d.get("list"), list) else []
+    return {"current": _ssid(d.get("current")),
+            "networks": [{"ssid": _ssid(x.get("ssid")), "rssi": x["rssi"] if type(x.get("rssi")) is int else None}
+                         for x in rows[:WIFI_LIST_MAX] if isinstance(x, dict) and _ssid(x.get("ssid"))]}
 
 
 def _task_offset(blob, n):

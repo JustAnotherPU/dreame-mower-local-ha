@@ -1,5 +1,83 @@
 # Changelog
 
+## 0.6.1
+
+- Features the A1 Pro lacks but other models have are offered on those models only. The add-on reads the model id
+  and the firmware build and applies the same gates as the vendor app (docs/PROTOCOL.md, "Model gates"): 4G signal
+  in bars, off-map alarm and real-time location (with a 4G module), rain sensitivity, fill light, EdgeMaster,
+  obstacle sensitivity, trimmer attachment, AI obstacle types, rush mode and cutting heights up to 10 cm.
+- The lift alarm switch now keeps the off-map and location slots as read. It used to write them as 0, which on a
+  mower with a 4G module would have turned both off.
+- Bluetooth: reads tested on the A1 Pro through an ESPHome proxy. When the proxy refuses notifications, the add-on
+  reads the reply back after each write, and waits up to 15 s for it.
+- Nothing new in this version was sent to a mower; the A1 Pro has none of these features.
+
+## 0.6.0
+
+- Four new options, all off by default, open the rest of the vendor plugin's Wi-Fi commands, one family each.
+  `security` opens the lock task (12) and, with `settings_write`, the PIN write. `map_manage` opens map clear,
+  expand, delete, backup and restore (205-209), learning (110) and the building steps (216, 217, 225, 231, 233,
+  250-254, 256, 257), and with `settings_write` the `LOCN` write. `camera` opens patrol (107, 108, 111, 112, 223),
+  video on and off (400), photo (401) and turning an AI obstacle into a no-go area (17), and with `settings_write`
+  the `REC`, `CRUISED` and `AIOBS` ignore writes. `maintenance` opens the plan tasks (104-106, 300, 301) and
+  cutter calibration (503), and with `settings_write` the `CHECK`, `DBG` and `ARM` writes. A family's tasks need
+  only its option, so `map_manage` alone can delete the mower's map.
+- Bluetooth link: the add-on builds and checks every frame and a companion integration
+  (`custom_components/mower_local_ble`, docs/BLE.md) passes the bytes to the mower through Home Assistant's
+  Bluetooth. New options `ble`, `wifi_setup` (task 14: add, switch or delete a network), `remote_control` (tasks 2,
+  3, 15 and joystick frames, with `commands` too), `ble_port` and `ble_token`. The Bluetooth-only opcodes (2, 14,
+  202, 203, 211-213, 226-230, 232, 255) are accepted only by `guard.check_ble`; the MQTT path never sends them. The
+  mower was seen advertising and accepting a connection through an ESPHome proxy at -80 dBm, but no byte has been
+  sent to it over Bluetooth. The integration only moves bytes; its 47 unit tests run without Home Assistant, and it
+  has never run inside Home Assistant.
+- JSON `task` `{"o", "d", "via"}` and `read` `{"key", "d", "via"}` on `mower_local/command` send any opcode or read
+  key on the allowlist, except those with their own flow (map edits, the 3D map, voice packs). The answer comes on
+  the Device code event with `event_type` `reply`. Only the answers of `PIN`, `MISTA`, `CHECKI` and `SCHDTV3` come
+  whole (over 2000 characters they are only announced). `DEV`, `NET`, `LOCN` and `REMOTE` answers carry no data, and
+  every other read or task answer carries only its shape: key names and types. JSON `joystick` `{"v", "w", "cut"}`
+  sends one frame over Bluetooth, only while the link is up, never queued behind other calls and not logged. If no
+  new frame follows within 300 ms, the add-on sends the zero frame itself.
+- New reads: `MISTA`, `CFGI`, `PIN`, `REMOTE`, `CHECKI`, `IOT`, `PATHI`, `PATHD`, `LOCN`, `CRUISEI`, `CRUISED`,
+  `AIOBS`, `MAPBI`, `MAPBD`, `SCHDTV3`. New writes with `settings_write`: `DLS`, `WRF` (weather adaptation), `PATHD`,
+  `MAPL`, `WINFO`. New tasks with `commands`: stop and pause as tasks (3, 4), the app's return-to-station button
+  (6), stop returning (7), the manual-mode blade settings (15) and mowing the whole map (100).
+- Set daylight saving time and Set weather adaptation switches. They show up only when the mower's `CFG` holds
+  `DLS` or `WRF`, through a new check in discovery for entities that need a `CFG` key. What `DLS` does is not known.
+- PIN locked and Camera on binary sensors, from bits 5 and 7 of heartbeat byte 14. Camera on also needs `REC` in
+  `CFG`.
+- Corrections from the vendor plugin. `ARM` is the robotic arm of one MOVA model (g2421), not an anti-theft alarm.
+  The PIN is 4 digits sent as a number. Its results are 0 OK, 1 no match, 4 retry limit reached (with a lockout
+  time) and 5 not in reset mode, and `g PIN` answers the lockout seconds. OTA (task 8) stays refused, since the
+  firmware comes from the vendor's servers. Reset (task 0) is refused too. Video streams go through the vendor's P2P
+  cloud service, so only the switch is ported.
+- None of this was sent to a mower; it has only run against the fake mower in the tests.
+
+## 0.5.21
+
+- Message types: four switches (anomaly, error, task, consumables) that write `MSG_ALERT` `{"value": [4 flags]}`,
+  the frame the vendor app sent over relay mode. What the mower does with it in local mode is not known.
+- Time zone sensor, and a Sync clock and time zone button plus JSON `set_time_zone` (`{"tz": "Europe/Paris"}`)
+  that write `TIME` `{"tz", "time"}` as the app does. The add-on fills `time` from its own clock; a caller can not
+  set it. The zone stays out of the web state and the logs.
+- Relocate after moving the station: a button and JSON `relocate` (with `commands`) that send task 19, from the
+  vendor app's command table. The mower leaves the dock; not tried on a mower.
+- docs: the vendor plugin's whole command table sorted by what the add-on does with each entry, and FEATURES.md
+  rows for the A1 Pro app's settings that reach no mower key (area unit, the app's Bluetooth switch) and the keys
+  with no A1 Pro screen (rain sensitivity, edge laps, `DLS`, `WRF`). The class counts are recounted.
+
+## 0.5.20
+
+- 3D map: a Make 3D map button (with `commands`) and JSON `make_3d_map` (`{"map_id": n}`, the current map when left
+  out). The add-on reads `OBJ` (type `3dmap`), sends task 10 `{"idx"}`, then follows the 2:54 progress pushes and
+  reads 2:54 after 8 s without one, until 100 %, a 99:20 push or 15 min. A 3D map progress sensor shows the percent,
+  with `state`, `on_mower` and `file_received` as attributes; the file comes in through the upload path. Format
+  from the vendor app, not yet sent to a mower.
+- Wi-Fi network sensor: the SSID the mower is on, attribute `networks` with each listed network's SSID and signal
+  strength, from `NET`, read at each connection and every 30 min. The add-on keeps the SSID and signal strength and
+  drops the other fields. Format from the vendor app, not yet seen on this mower.
+- A refused upload is logged with its reason and suffix (never the object name).
+- The guard still refuses mapping (110), Wi-Fi change (14) and remote control (2) whatever the options; tests pin it.
+
 ## 0.5.19
 
 - The Wi-Fi coverage map the mower uploads is read and published: attribute `coverage_map` on the Wi-Fi signal

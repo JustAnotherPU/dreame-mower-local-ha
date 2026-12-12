@@ -5,7 +5,7 @@ lawn_mower activity. Nothing here invents a value: what the mower did not report
 """
 import json
 
-from . import codes, mapdata, settings, tables
+from . import capabilities, codes, mapdata, settings, tables
 
 UNKNOWN = "None"
 DOCKED = (6, 13)  # 2:1 charging, charged
@@ -163,19 +163,32 @@ def states(robot):
         "language": UNKNOWN if _cfg(robot, "LANG", 1) is None else _name(settings.LANGUAGES, _cfg(robot, "LANG", 1)),
         "charging_window": _onoff(_cfg(robot, "BAT", 3)),
         "rain_hold": _onoff(robot.rain_hold()),
+        "pin_locked": _onoff(None if robot.heartbeat() is None else robot.heartbeat().pin_locked),
+        "camera_on": _onoff(None if robot.heartbeat() is None else robot.heartbeat().camera_on),
         "relay_last_from_app": _relay_last(robot)["summary"],
         "continue_from_stop": _onoff(_cfg(robot, "BP", 0)),
+        "map3d_progress": _text(robot.map3d["progress"]),
+        "wifi_network": _text(robot.wifi and robot.wifi["current"]),
+        "time_zone": _text(cfg.get("TIME")),
         "set_rain": _onoff(rain and rain[0]),
         "set_rain_delay": _text(rain and rain[1]),
         "set_frost": _onoff(cfg.get("FDP")),
         "set_dnd": _onoff(dnd and dnd[0]),
         "set_dnd_window": _window(dnd),
         "set_lift_alarm": _onoff(_cfg(robot, "ATA", 0)),
+        "set_off_map_alarm": _onoff(_cfg(robot, "ATA", 1)),
+        "set_location_report": _onoff(_cfg(robot, "ATA", 2)),
+        "set_rain_sensitivity": UNKNOWN if _cfg(robot, "WRP", 2) is None
+        else _name(settings.RAIN_SENSITIVITY, _cfg(robot, "WRP", 2)),
+        "set_fill_light": _onoff(_cfg(robot, "LIT", 7)),
+        "cellular_signal": _text(None if hb is None else capabilities.bars(hb.lte)),
         "set_child_lock": _onoff(_cfg(robot, "CLS")),
         "set_path_avoidance": _onoff(_cfg(robot, "PATH")),
         "set_navigation_path": UNKNOWN if _cfg(robot, "PROT") is None else ("varied" if _cfg(robot, "PROT")
                                                                             else "direct"),
         "set_auto_recharge": _onoff(_cfg(robot, "STUN")),
+        "set_daylight_saving": _onoff(_cfg(robot, "DLS")),
+        "set_weather_forecast": _onoff(_cfg(robot, "WRF")),
         "set_ai_obstacle_photos": _onoff(_cfg(robot, "AOP")),
         "set_low_speed": _onoff(_cfg(robot, "LOW", 0)),
         "set_low_speed_window": _window(_cfg(robot, "LOW")),
@@ -184,6 +197,10 @@ def states(robot):
         "set_voice_work_status": _onoff(_cfg(robot, "VOICE", 1)),
         "set_voice_special_status": _onoff(_cfg(robot, "VOICE", 2)),
         "set_voice_errors": _onoff(_cfg(robot, "VOICE", 3)),
+        "set_messages_anomaly": _onoff(_cfg(robot, "MSG_ALERT", 0)),
+        "set_messages_error": _onoff(_cfg(robot, "MSG_ALERT", 1)),
+        "set_messages_task": _onoff(_cfg(robot, "MSG_ALERT", 2)),
+        "set_messages_consumables": _onoff(_cfg(robot, "MSG_ALERT", 3)),
         "set_volume": _text(_cfg(robot, "VOL")),
         "set_charging_window": _onoff(_cfg(robot, "BAT", 3)),
         "set_recharge_at": _text(_cfg(robot, "BAT", 0)),
@@ -208,6 +225,9 @@ def states(robot):
         "set_edge_obstacle_avoidance": _onoff(pref.get("edge_obstacle_avoidance")),
         "set_safe_edge": _onoff(pref.get("safe_edge")),
         "set_turning": _text(pref.get("turning")),
+        "set_edgemaster": _onoff(pref.get("edgemaster")),
+        "set_obstacle_sensitivity": _text(pref.get("obstacle_sensitivity")),
+        "set_trimmer": _text(pref.get("trimmer")),
     }
 
 
@@ -273,6 +293,9 @@ def attributes(robot):
                                                "end": settings.hhmm(bat[5])},
         "continue_from_stop": {} if not robot.settings.get("BP") else {"days": robot.settings["BP"][1]},
         "wifi_signal": {} if not robot.wifi_map else {"coverage_map": robot.wifi_map},
+        "map3d_progress": {"state": robot.map3d["state"], "on_mower": robot.map3d["exists"],
+                           "file_received": robot.map3d["file"] is not None, "file": robot.map3d["file"]},
+        "wifi_network": {"networks": robot.wifi["networks"] if robot.wifi else []},
     }
 
 

@@ -224,7 +224,7 @@ def test_schedule_edit_needs_its_own_option():
 
 # ---- 5. anti-theft record -----------------------------------------------------------------------------------------
 
-def test_anti_theft_reads_first_forces_link_module_slots_off_and_reads_back():
+def test_anti_theft_reads_first_keeps_the_other_slots_and_reads_back():
     async def go():
         b, mower, r = await ready(settings_write=True)
         mower.cfg["ATA"] = [0, 1, 1]  # as if the app had set them
@@ -234,7 +234,7 @@ def test_anti_theft_reads_first_forces_link_module_slots_off_and_reads_back():
         return order, sets(b, "ATA"), mower.cfg["ATA"], list(r.notices)
     order, ata, mower_ata, notices = run(go())
     assert order == ["CFG", "ATA", "CFG"]
-    assert ata == [{"value": [1, 0, 0]}] and mower_ata == [1, 0, 0]
+    assert ata == [{"value": [1, 1, 1]}] and mower_ata == [1, 1, 1]  # a 4G mower's off-map and location slots stay
     assert not [n for n in notices if n.get("alert") == "write_mismatch"]
 
 
@@ -257,19 +257,22 @@ def test_lift_alarm_topic_goes_through_the_read_first_path():
         c.handle(f"{BASE}/set/set_lift_alarm", b"ON")
         await settle(400)
         return sets(b, "ATA")
-    assert run(go()) == [{"value": [1, 0, 0, 0]}]
+    assert run(go()) == [{"value": [1, 0, 1, 0]}]
 
 
 # ---- not ported ---------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("item", [{"m": "s", "t": "PIN", "d": {"type": "auth", "value": "1234"}},
-                                  {"m": "g", "t": "PIN"}, {"m": "s", "t": "ARM", "d": {"value": 1}},
-                                  {"m": "g", "t": "LOCN"}, {"m": "a", "p": 0, "o": 12}])
-def test_pin_alarm_lock_and_location_stay_closed(item):
+@pytest.mark.parametrize("item", [{"m": "s", "t": "PIN", "d": {"type": "auth", "value": 1234}},
+                                  {"m": "s", "t": "ARM", "d": {"value": 1}},
+                                  {"m": "s", "t": "LOCN", "d": {"pos": [4.0, 50.0]}}, {"m": "a", "p": 2, "o": 12}])
+def test_pin_arm_lock_and_location_stay_closed_without_their_family(item):
     from mower_local.guard import check_ctrl
     with pytest.raises(Denied):
         check_ctrl("action", {"siid": 2, "aiid": 50, "in": [item]}, DID, commands=True, settings_write=True,
                    map_edit=True, schedule_edit=True)
+    family = {"PIN": "security", "ARM": "maintenance", "LOCN": "map_manage"}.get(item.get("t"), "security")
+    assert check_ctrl("action", {"siid": 2, "aiid": 50, "in": [item]}, DID, commands=True, settings_write=True,
+                      **{family: True})["in"] == [item]
 
 
 def test_schedule_rows_are_cut_on_character_boundaries():

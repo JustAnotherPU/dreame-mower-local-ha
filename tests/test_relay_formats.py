@@ -59,3 +59,25 @@ def test_charging_window_times_are_the_apps_bat_charging_write():
     # the fake mower's window is off, so the add-on keeps it off and moves only the times
     sent = drive(f"{BASE}/set/set_charging_window_time", b"23:00-05:00", settings_write=True)
     assert sent == [{"m": "s", "t": "BAT", "d": {"type": "charging", "value": [0, 1380, 300]}}]
+
+
+def test_message_switches_are_the_apps_msg_alert_write():
+    # recorded 12 Dec: {"m": "s", "t": "MSG_ALERT", "d": {"value": [1, 1, 0, 1]}} with Task messages turned off, the
+    # whole record [anomaly, error, task, consumables]; the fake mower's record is [1, 1, 0, 1]
+    sent = drive(f"{BASE}/set/set_messages_task", b"ON", settings_write=True)
+    assert sent == [{"m": "s", "t": "MSG_ALERT", "d": {"value": [1, 1, 1, 1]}}]
+    sent = drive(f"{BASE}/set/set_messages_anomaly", b"OFF", settings_write=True)
+    assert sent == [{"m": "s", "t": "MSG_ALERT", "d": {"value": [0, 1, 0, 1]}}]
+
+
+def test_time_sync_is_the_apps_time_write_with_this_hosts_clock():
+    # recorded 12 Dec: {"m": "s", "t": "TIME", "d": {"time": <unix s>, "tz": "Europe/Paris"}}; the mower answers
+    # with its own clock. The button keeps the mower's zone, the JSON action takes a zone; time is never the caller's
+    sent = drive(f"{BASE}/set/sync_clock", b"PRESS", settings_write=True, clock=lambda: 1_797_073_246.7)
+    assert sent == [{"m": "s", "t": "TIME", "d": {"tz": "Zone/Placeholder", "time": 1_797_073_246}}]
+    sent = drive(discovery.COMMAND_TOPIC, json.dumps({"action": "set_time_zone", "tz": "Europe/Paris"}).encode(),
+                 settings_write=True, clock=lambda: 1_797_073_246.0)
+    assert sent == [{"m": "s", "t": "TIME", "d": {"tz": "Europe/Paris", "time": 1_797_073_246}}]
+    for bad in ({"action": "set_time_zone", "tz": "../x"}, {"action": "write", "key": "TIME",
+                                                           "d": {"tz": "Europe/Paris", "time": 1}}):
+        assert drive(discovery.COMMAND_TOPIC, json.dumps(bad).encode(), settings_write=True) == []

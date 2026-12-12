@@ -128,6 +128,7 @@
    "unique_id": "mower_local_-123456789_bluetooth_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/binary_sensor/mower_local_-123456789_camera_on_local/config": null,
   "homeassistant/binary_sensor/mower_local_-123456789_charge_paused_cold_local/config": {
    "availability": [
     {
@@ -505,6 +506,31 @@
    "unique_id": "mower_local_-123456789_path_avoidance_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/binary_sensor/mower_local_-123456789_pin_locked_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:lock-alert",
+   "name": "PIN locked",
+   "state_topic": "~/pin_locked/state",
+   "unique_id": "mower_local_-123456789_pin_locked_local",
+   "~": "mower_local/-123456789"
+  },
   "homeassistant/binary_sensor/mower_local_-123456789_rain_hold_local/config": {
    "availability": [
     {
@@ -558,13 +584,16 @@
   },
   "homeassistant/button/mower_local_-123456789_clear_error_local/config": null,
   "homeassistant/button/mower_local_-123456789_find_local/config": null,
+  "homeassistant/button/mower_local_-123456789_make_3d_map_local/config": null,
   "homeassistant/button/mower_local_-123456789_mow_despite_rain_local/config": null,
+  "homeassistant/button/mower_local_-123456789_relocate_local/config": null,
   "homeassistant/button/mower_local_-123456789_reset_blades_local/config": null,
   "homeassistant/button/mower_local_-123456789_reset_brush_local/config": null,
   "homeassistant/button/mower_local_-123456789_reset_maintenance_local/config": null,
   "homeassistant/button/mower_local_-123456789_resume_local/config": null,
   "homeassistant/button/mower_local_-123456789_stop_local/config": null,
   "homeassistant/button/mower_local_-123456789_stop_returning_local/config": null,
+  "homeassistant/button/mower_local_-123456789_sync_clock_local/config": null,
   "homeassistant/event/mower_local_-123456789_notice_local/config": {
    "availability": [
     {
@@ -587,7 +616,8 @@
     "maintenance",
     "info",
     "alert",
-    "cleared"
+    "cleared",
+    "reply"
    ],
    "icon": "mdi:bell-alert",
    "name": "Device code",
@@ -630,7 +660,10 @@
   "homeassistant/select/mower_local_-123456789_set_navigation_path_local/config": null,
   "homeassistant/select/mower_local_-123456789_set_obstacle_distance_local/config": null,
   "homeassistant/select/mower_local_-123456789_set_obstacle_height_local/config": null,
+  "homeassistant/select/mower_local_-123456789_set_obstacle_sensitivity_local/config": null,
+  "homeassistant/select/mower_local_-123456789_set_rain_sensitivity_local/config": null,
   "homeassistant/select/mower_local_-123456789_set_text_language_local/config": null,
+  "homeassistant/select/mower_local_-123456789_set_trimmer_local/config": null,
   "homeassistant/select/mower_local_-123456789_set_turning_local/config": null,
   "homeassistant/select/mower_local_-123456789_set_voice_language_local/config": null,
   "homeassistant/sensor/mower_local_-123456789_battery_local/config": {
@@ -714,6 +747,7 @@
    "unit_of_measurement": "%",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/sensor/mower_local_-123456789_cellular_signal_local/config": null,
   "homeassistant/sensor/mower_local_-123456789_charging_local/config": {
    "availability": [
     {
@@ -943,6 +977,33 @@
    "name": "Maintenance life",
    "state_topic": "~/maintenance_life/state",
    "unique_id": "mower_local_-123456789_maintenance_life_local",
+   "unit_of_measurement": "%",
+   "~": "mower_local/-123456789"
+  },
+  "homeassistant/sensor/mower_local_-123456789_map3d_progress_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:cube-scan",
+   "json_attributes_topic": "~/map3d_progress/attr",
+   "name": "3D map progress",
+   "state_topic": "~/map3d_progress/state",
+   "unique_id": "mower_local_-123456789_map3d_progress_local",
    "unit_of_measurement": "%",
    "~": "mower_local/-123456789"
   },
@@ -1231,6 +1292,31 @@
    "unique_id": "mower_local_-123456789_task_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/sensor/mower_local_-123456789_time_zone_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:map-clock-outline",
+   "name": "Time zone",
+   "state_topic": "~/time_zone/state",
+   "unique_id": "mower_local_-123456789_time_zone_local",
+   "~": "mower_local/-123456789"
+  },
   "homeassistant/sensor/mower_local_-123456789_total_area_local/config": {
    "availability": [
     {
@@ -1415,6 +1501,33 @@
    "unique_id": "mower_local_-123456789_weekly_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/sensor/mower_local_-123456789_wifi_network_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "entity_category": "diagnostic",
+   "icon": "mdi:wifi",
+   "json_attributes_topic": "~/wifi_network/attr",
+   "name": "Wi-Fi network",
+   "state_topic": "~/wifi_network/state",
+   "unique_id": "mower_local_-123456789_wifi_network_local",
+   "~": "mower_local/-123456789"
+  },
   "homeassistant/sensor/mower_local_-123456789_wifi_signal_local/config": {
    "availability": [
     {
@@ -1449,14 +1562,23 @@
   "homeassistant/switch/mower_local_-123456789_set_charging_window_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_child_lock_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_continue_from_stop_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_daylight_saving_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_dnd_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_edge_mowing_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_edge_obstacle_avoidance_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_edgemaster_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_fill_light_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_frost_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_lift_alarm_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_lights_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_location_report_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_low_speed_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_messages_anomaly_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_messages_consumables_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_messages_error_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_messages_task_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_obstacle_avoidance_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_off_map_alarm_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_path_avoidance_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_rain_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_resume_after_charging_local/config": null,
@@ -1467,6 +1589,7 @@
   "homeassistant/switch/mower_local_-123456789_set_voice_regular_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_voice_special_status_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_voice_work_status_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_weather_forecast_local/config": null,
   "homeassistant/text/mower_local_-123456789_set_charging_window_time_local/config": null,
   "homeassistant/text/mower_local_-123456789_set_dnd_window_local/config": null,
   "homeassistant/text/mower_local_-123456789_set_low_speed_window_local/config": null
@@ -1600,6 +1723,7 @@
    "unique_id": "mower_local_-123456789_bluetooth_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/binary_sensor/mower_local_-123456789_camera_on_local/config": null,
   "homeassistant/binary_sensor/mower_local_-123456789_charge_paused_cold_local/config": {
    "availability": [
     {
@@ -1977,6 +2101,31 @@
    "unique_id": "mower_local_-123456789_path_avoidance_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/binary_sensor/mower_local_-123456789_pin_locked_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:lock-alert",
+   "name": "PIN locked",
+   "state_topic": "~/pin_locked/state",
+   "unique_id": "mower_local_-123456789_pin_locked_local",
+   "~": "mower_local/-123456789"
+  },
   "homeassistant/binary_sensor/mower_local_-123456789_rain_hold_local/config": {
    "availability": [
     {
@@ -2078,6 +2227,31 @@
    "unique_id": "mower_local_-123456789_find_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/button/mower_local_-123456789_make_3d_map_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "command_topic": "~/command/make_3d_map",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:cube-scan",
+   "name": "Make 3D map",
+   "unique_id": "mower_local_-123456789_make_3d_map_local",
+   "~": "mower_local/-123456789"
+  },
   "homeassistant/button/mower_local_-123456789_mow_despite_rain_local/config": {
    "availability": [
     {
@@ -2106,6 +2280,31 @@
    "icon": "mdi:weather-pouring",
    "name": "Mow despite rain",
    "unique_id": "mower_local_-123456789_mow_despite_rain_local",
+   "~": "mower_local/-123456789"
+  },
+  "homeassistant/button/mower_local_-123456789_relocate_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "command_topic": "~/command/relocate",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:home-search",
+   "name": "Relocate after moving the station",
+   "unique_id": "mower_local_-123456789_relocate_local",
    "~": "mower_local/-123456789"
   },
   "homeassistant/button/mower_local_-123456789_reset_blades_local/config": {
@@ -2258,6 +2457,31 @@
    "unique_id": "mower_local_-123456789_stop_returning_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/button/mower_local_-123456789_sync_clock_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "command_topic": "~/set/sync_clock",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:clock-check-outline",
+   "name": "Sync clock and time zone",
+   "unique_id": "mower_local_-123456789_sync_clock_local",
+   "~": "mower_local/-123456789"
+  },
   "homeassistant/event/mower_local_-123456789_notice_local/config": {
    "availability": [
     {
@@ -2280,7 +2504,8 @@
     "maintenance",
     "info",
     "alert",
-    "cleared"
+    "cleared",
+    "reply"
    ],
    "icon": "mdi:bell-alert",
    "name": "Device code",
@@ -2640,6 +2865,8 @@
    "unique_id": "mower_local_-123456789_set_obstacle_height_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/select/mower_local_-123456789_set_obstacle_sensitivity_local/config": null,
+  "homeassistant/select/mower_local_-123456789_set_rain_sensitivity_local/config": null,
   "homeassistant/select/mower_local_-123456789_set_text_language_local/config": {
    "availability": [
     {
@@ -2683,35 +2910,8 @@
    "unique_id": "mower_local_-123456789_set_text_language_local",
    "~": "mower_local/-123456789"
   },
-  "homeassistant/select/mower_local_-123456789_set_turning_local/config": {
-   "availability": [
-    {
-     "topic": "~/bridge"
-    },
-    {
-     "topic": "~/availability"
-    }
-   ],
-   "availability_mode": "all",
-   "command_topic": "~/set/set_turning",
-   "device": {
-    "identifiers": [
-     "mower_local_-123456789"
-    ],
-    "manufacturer": "Dreame",
-    "model": "dreame.mower.g2540d",
-    "name": "Dreame Mower",
-    "sw_version": "1.2.3_4567"
-   },
-   "name": "Set turning method",
-   "options": [
-    "efficient",
-    "lawn care"
-   ],
-   "state_topic": "~/set_turning/state",
-   "unique_id": "mower_local_-123456789_set_turning_local",
-   "~": "mower_local/-123456789"
-  },
+  "homeassistant/select/mower_local_-123456789_set_trimmer_local/config": null,
+  "homeassistant/select/mower_local_-123456789_set_turning_local/config": null,
   "homeassistant/select/mower_local_-123456789_set_voice_language_local/config": {
    "availability": [
     {
@@ -2836,6 +3036,7 @@
    "unit_of_measurement": "%",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/sensor/mower_local_-123456789_cellular_signal_local/config": null,
   "homeassistant/sensor/mower_local_-123456789_charging_local/config": {
    "availability": [
     {
@@ -3065,6 +3266,33 @@
    "name": "Maintenance life",
    "state_topic": "~/maintenance_life/state",
    "unique_id": "mower_local_-123456789_maintenance_life_local",
+   "unit_of_measurement": "%",
+   "~": "mower_local/-123456789"
+  },
+  "homeassistant/sensor/mower_local_-123456789_map3d_progress_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:cube-scan",
+   "json_attributes_topic": "~/map3d_progress/attr",
+   "name": "3D map progress",
+   "state_topic": "~/map3d_progress/state",
+   "unique_id": "mower_local_-123456789_map3d_progress_local",
    "unit_of_measurement": "%",
    "~": "mower_local/-123456789"
   },
@@ -3353,6 +3581,31 @@
    "unique_id": "mower_local_-123456789_task_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/sensor/mower_local_-123456789_time_zone_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:map-clock-outline",
+   "name": "Time zone",
+   "state_topic": "~/time_zone/state",
+   "unique_id": "mower_local_-123456789_time_zone_local",
+   "~": "mower_local/-123456789"
+  },
   "homeassistant/sensor/mower_local_-123456789_total_area_local/config": {
    "availability": [
     {
@@ -3537,6 +3790,33 @@
    "unique_id": "mower_local_-123456789_weekly_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/sensor/mower_local_-123456789_wifi_network_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "entity_category": "diagnostic",
+   "icon": "mdi:wifi",
+   "json_attributes_topic": "~/wifi_network/attr",
+   "name": "Wi-Fi network",
+   "state_topic": "~/wifi_network/state",
+   "unique_id": "mower_local_-123456789_wifi_network_local",
+   "~": "mower_local/-123456789"
+  },
   "homeassistant/sensor/mower_local_-123456789_wifi_signal_local/config": {
    "availability": [
     {
@@ -3694,6 +3974,7 @@
    "unique_id": "mower_local_-123456789_set_continue_from_stop_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/switch/mower_local_-123456789_set_daylight_saving_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_dnd_local/config": {
    "availability": [
     {
@@ -3770,6 +4051,8 @@
    "unique_id": "mower_local_-123456789_set_edge_obstacle_avoidance_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/switch/mower_local_-123456789_set_edgemaster_local/config": null,
+  "homeassistant/switch/mower_local_-123456789_set_fill_light_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_frost_local/config": {
    "availability": [
     {
@@ -3848,6 +4131,7 @@
    "unique_id": "mower_local_-123456789_set_lights_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/switch/mower_local_-123456789_set_location_report_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_low_speed_local/config": {
    "availability": [
     {
@@ -3872,6 +4156,110 @@
    "name": "Set low speed at night",
    "state_topic": "~/set_low_speed/state",
    "unique_id": "mower_local_-123456789_set_low_speed_local",
+   "~": "mower_local/-123456789"
+  },
+  "homeassistant/switch/mower_local_-123456789_set_messages_anomaly_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "command_topic": "~/set/set_messages_anomaly",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:bell-alert",
+   "name": "Set anomaly messages",
+   "state_topic": "~/set_messages_anomaly/state",
+   "unique_id": "mower_local_-123456789_set_messages_anomaly_local",
+   "~": "mower_local/-123456789"
+  },
+  "homeassistant/switch/mower_local_-123456789_set_messages_consumables_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "command_topic": "~/set/set_messages_consumables",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:bell",
+   "name": "Set consumables messages",
+   "state_topic": "~/set_messages_consumables/state",
+   "unique_id": "mower_local_-123456789_set_messages_consumables_local",
+   "~": "mower_local/-123456789"
+  },
+  "homeassistant/switch/mower_local_-123456789_set_messages_error_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "command_topic": "~/set/set_messages_error",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:bell-alert",
+   "name": "Set error messages",
+   "state_topic": "~/set_messages_error/state",
+   "unique_id": "mower_local_-123456789_set_messages_error_local",
+   "~": "mower_local/-123456789"
+  },
+  "homeassistant/switch/mower_local_-123456789_set_messages_task_local/config": {
+   "availability": [
+    {
+     "topic": "~/bridge"
+    },
+    {
+     "topic": "~/availability"
+    }
+   ],
+   "availability_mode": "all",
+   "command_topic": "~/set/set_messages_task",
+   "device": {
+    "identifiers": [
+     "mower_local_-123456789"
+    ],
+    "manufacturer": "Dreame",
+    "model": "dreame.mower.g2540d",
+    "name": "Dreame Mower",
+    "sw_version": "1.2.3_4567"
+   },
+   "icon": "mdi:bell",
+   "name": "Set task messages",
+   "state_topic": "~/set_messages_task/state",
+   "unique_id": "mower_local_-123456789_set_messages_task_local",
    "~": "mower_local/-123456789"
   },
   "homeassistant/switch/mower_local_-123456789_set_obstacle_avoidance_local/config": {
@@ -3899,6 +4287,7 @@
    "unique_id": "mower_local_-123456789_set_obstacle_avoidance_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/switch/mower_local_-123456789_set_off_map_alarm_local/config": null,
   "homeassistant/switch/mower_local_-123456789_set_path_avoidance_local/config": {
    "availability": [
     {
@@ -4157,6 +4546,7 @@
    "unique_id": "mower_local_-123456789_set_voice_work_status_local",
    "~": "mower_local/-123456789"
   },
+  "homeassistant/switch/mower_local_-123456789_set_weather_forecast_local/config": null,
   "homeassistant/text/mower_local_-123456789_set_charging_window_time_local/config": {
    "availability": [
     {

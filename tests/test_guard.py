@@ -45,7 +45,8 @@ COMMAND_POINTS = [
     j(action="start"), j(action="pause"), j(action="dock"), j(action="stop"), j(action="find"), j(action="resume"),
     j(action="stop_returning"), j(action="mow_zones", zones=[2, 1]), j(action="mow_edges", edges=[[1, 0], [2, 1]]),
     j(action="mow_spots", spots=[3]), j(action="go_to_point", points=[1]), j(action="switch_map", map_id=1),
-    j(action="clear_error", code=56),
+    j(action="clear_error", code=56), (f"{BASE}/command/make_3d_map", b"PRESS"), j(action="make_3d_map", map_id=1),
+    (f"{BASE}/command/relocate", b"PRESS"), j(action="relocate"),
 ]
 WRITE_POINTS = [(f"{BASE}/set/{k}", v) for k, v in (
     ("set_rain", b"OFF"), ("set_rain_delay", b"12"), ("set_frost", b"OFF"), ("set_dnd", b"OFF"),
@@ -60,11 +61,12 @@ WRITE_POINTS = [(f"{BASE}/set/{k}", v) for k, v in (
     ("set_obstacle_distance", b"15"), ("set_edge_obstacle_avoidance", b"OFF"), ("set_safe_edge", b"ON"),
     ("set_turning", b"lawn care"), ("reset_blades", b"PRESS"), ("reset_brush", b"PRESS"),
     ("reset_maintenance", b"PRESS"), ("set_recharge_at", b"20"), ("set_resume_at", b"90"),
-    ("set_resume_after_charging", b"OFF"), ("set_text_language", b"French"), ("set_voice_language", b"English"))] + [
+    ("set_resume_after_charging", b"OFF"), ("set_text_language", b"French"), ("set_voice_language", b"English"),
+    ("set_messages_task", b"ON"), ("sync_clock", b"PRESS"))] + [
     j(action="write", key="VOICE", d={"value": [1, 0, 1, 1]}), j(action="write", key="PREP", d={"idx": 0, "value": 0}),
     j(action="set_preference", field="cutting_height", value=40, zone=2), j(action="set_schedule", slot=1, on=True),
     j(action="reset_consumable", name="blades"), j(action="set_power", recharge=25, resume=95, resume_after=1),
-    j(action="set_schedule_start", slot=1, task=2, start="10:30"),
+    j(action="set_schedule_start", slot=1, task=2, start="10:30"), j(action="set_time_zone", tz="Europe/Paris"),
 ]
 EDIT_POINTS = [
     j(action="rename_map", name="Back garden"), j(action="set_nogo", shape="rectangle", points=[[0, 0], [1000, 0],
@@ -79,11 +81,12 @@ EDIT_POINTS = [
 ENTRY_POINTS = COMMAND_POINTS + WRITE_POINTS + EDIT_POINTS
 READS = {"read:properties"} | {f"read:{k}" for k in ("DEV", "CFG", "MAPL", "MAPI", "MAPD", "DOCK", "MPOS", "PRE",
                                                        "SCHDIV3", "SCHDDV3", "CMS", "MIHIS", "RPET", "OBS", "PREI",
-                                                       "RGBPSTA")}
-COMMANDS = {"action:5:1", "action:5:4", "action:5:3", "action:5:2"} | {f"task:{o}" for o in (5, 9, 11, 13, 101, 102,
-                                                                                               103, 109, 200)}
+                                                       "RGBPSTA", "NET")}
+COMMANDS = {"action:5:1", "action:5:4", "action:5:3", "action:5:2", "read:OBJ"} | {
+    f"task:{o}" for o in (5, 9, 10, 11, 13, 19, 101, 102, 103, 109, 200)}
 WRITES = {f"write:{k}" for k in ("WRP", "FDP", "DND", "LOW", "CLS", "PATH", "PROT", "STUN", "VOL", "VOICE", "LIT",
-                                 "ATA", "BP", "BAT", "CMS", "PRE", "PREP", "SCHDSV3", "LANG", "AOP")}
+                                 "ATA", "BP", "BAT", "CMS", "PRE", "PREP", "SCHDSV3", "LANG", "AOP", "MSG_ALERT",
+                                 "TIME")}
 SCHEDULE_EDITS = {"write:SCHDIV3", "write:SCHDDV3"}
 EDITS = {f"task:{o}" for o in (204, 201, 210, 222, 214, 215, 218, 219, 220, 221, 224, 234)}
 EVERYTHING = {"commands": True, "settings_write": True, "map_edit": True, "schedule_edit": True}
@@ -140,6 +143,7 @@ def test_all_options_on_the_code_sends_exactly_the_allowlist():
     assert {"m": "a", "p": 1, "o": 9} in tasks["task:9"] and tasks["task:13"][0]["p"] == 2
     assert tasks["task:11"] == [{"m": "a", "p": 2, "o": 11, "d": {"fault": 56}}]  # the button: no code was active
     assert tasks["task:200"] == [{"m": "a", "p": 0, "o": 200, "d": {"idx": 0}}]
+    assert tasks["task:10"][0] == {"m": "a", "p": 0, "o": 10, "d": {"idx": 0}}  # the button: the current map
     assert {"m": "a", "p": 0, "o": 215, "d": {"id": -1, "type": 3, "points": [[2.0, 2.0]], "radius": 0.75}} \
         in tasks["task:215"]
     assert len(tasks["task:204"]) + len(tasks["task:222"]) == len(tasks["task:201"]) == 10  # each edit in its own session
@@ -150,6 +154,9 @@ def test_all_options_on_the_code_sends_exactly_the_allowlist():
     assert {"m": "s", "t": "ATA", "d": {"value": [0, 0, 0]}} in writes
     assert {"m": "s", "t": "CMS", "d": {"value": [0, 3000, 3600, -1]}} in writes
     assert {"m": "s", "t": "SCHDSV3", "d": {"i": 0, "v": 7, "s": [0, 1]}} in writes
+    assert {"m": "s", "t": "MSG_ALERT", "d": {"value": [1, 1, 1, 1]}} in writes
+    assert sorted(w["d"]["tz"] for w in writes if w["t"] == "TIME") == ["Europe/Paris", "Zone/Placeholder"]
+    assert tasks["task:19"] == [{"m": "a", "p": 0, "o": 19}] * 2  # the button and the JSON action
     assert {"m": "s", "t": "BAT", "d": {"type": "power", "value": [20, 90, 0]}} in writes
     assert {"m": "s", "t": "BAT", "d": {"type": "power", "value": [25, 95, 1]}} in writes
     assert [w["d"] for w in writes if w["t"] == "LANG"] == [{"type": "text", "value": 3}, {"type": "voice", "value": 0}]
@@ -175,8 +182,8 @@ def test_options_off_no_subscription_and_no_command_entity():
     for payload in configs.values():
         if payload is not None:
             assert not any("command" in k for k in payload), payload["unique_id"]
-    gated = [k for k, e in discovery.ENTITIES.items() if e[2] is not None]
-    assert sum(p is None for p in configs.values()) == len(gated) > 30  # buttons and controls: removed
+    gated = [k for k, e in discovery.ENTITIES.items() if e[2] is not None or "needs" in e[3]]
+    assert sum(p is None for p in configs.values()) == len(gated) > 30  # buttons, controls, unreported keys: removed
 
 
 # ---------------------------------------------------------------- the guard itself
@@ -222,27 +229,59 @@ def test_reads_with_data_are_bounded():
         _denied_item(bad, **ON)
 
 
-@pytest.mark.parametrize("key", ["OBJ", "AIOBS", "SCHDI", "SCHDC", "MISTA", "PIN", "LOCN", "NET", "MITRC", "OBS",
-                                 "dev", "", None])
+@pytest.mark.parametrize("key", ["OBJ", "SCHDI", "SCHDC", "MAPO", "MITRC", "OBS", "PATHD", "WRP", "dev", "", None])
 def test_other_read_keys_are_denied(key):
     _denied_item({"m": "g", "t": key}, **ON)
 
 
-NEVER = [0, 1, 2, 3, 4, 6, 7, 8, 10, 12, 15, 100, 104, 105, 106, 107, 108, 110, 202, 203, 205, 206, 207, 208, 209,
-         211, 212, 213, 216, 217, 223, 400, 401, 503, 9999]
+# OTA, and the Bluetooth-only opcodes: never over MQTT, whatever the options (ble.py carries those, when built)
+NEVER = [0, 1, 2, 8, 14, 202, 203, 211, 212, 213, 226, 227, 228, 229, 230, 232, 255, 9999]
+ALL_OPTIONS = {o: True for o in tables.OPTIONS}
 
 
 @pytest.mark.parametrize("o", NEVER)
 def test_other_task_opcodes_are_denied_with_every_option_on(o):
     assert o not in tables.TASKS
     for p in (0, 1, 2):
-        _denied_item({"m": "a", "p": p, "o": o}, **EVERYTHING)
-        _denied_item({"m": "a", "p": p, "o": o, "d": {"idx": 0}}, **EVERYTHING)
+        _denied_item({"m": "a", "p": p, "o": o}, **ALL_OPTIONS)
+        _denied_item({"m": "a", "p": p, "o": o, "d": {"idx": 0}}, **ALL_OPTIONS)
 
 
-def test_map_delete_backup_and_restore_have_no_path():
+@pytest.mark.parametrize("o", [o for o, (_, option, _s) in tables.TASKS.items() if option in tables.FAMILIES])
+def test_a_family_opcode_opens_only_with_its_own_option(o):
+    p, option, spec = tables.TASKS[o]
+    item = {"m": "a", "p": p, "o": o}
+    if spec is not None:  # the first shape the spec accepts, built by hand per family below
+        item["d"] = FAMILY_SAMPLES[o]
+    _denied_item(item, **EVERYTHING)  # the four older options never open a family opcode
+    _denied_item(item, **{f: True for f in tables.FAMILIES if f != option}, commands=True, settings_write=True)
+    assert _settings(item, **{option: True})["in"] == [item]
+
+
+FAMILY_SAMPLES = {205: {"idx": 0}, 207: {"idx": 1}, 208: {"idx": 0}, 209: {"idx": 0}, 110: {"region": [1, 2]},
+                  225: {"id": 2}, 254: {"type": 0}, 17: {"id": 7}, 107: {"point": [1, 2]},
+                  108: {"edge": [[1, 0]]}, 111: {"point": [3, 2]}, 112: {"edge": [4, 1]},
+                  223: {"id": -1, "points": [1.25, -2.5, 0.5]}, 400: {"on": True}}
+
+
+def test_family_writes_need_settings_write_and_their_family():
+    for key, family in tables.WRITE_FAMILY.items():
+        d = {"PIN": {"type": "forget"}, "LOCN": {"pos": [4.35, 50.85]}, "REC": {"value": 1, "sen": 1,
+             "mode": [1, 1, 0, 0], "report": [1, 0]}, "CRUISED": {"idx": 0, "value": [-1, 3, 1, 2]},
+             "AIOBS": {"id": 5, "type": "ignore"}, "CHECK": {"mode": -1}, "DBG": {"value": True},
+             "ARM": {"value": 0}}[key]
+        item = {"m": "s", "t": key, "d": d}
+        _denied_item(item, **EVERYTHING)
+        _denied_item(item, **{family: True})  # settings_write as well
+        assert _settings(item, settings_write=True, **{family: True})["in"] == [item]
+    for bad in ({"type": "auth", "value": 0}, {"type": "auth", "value": 10000}, {"type": "auth", "value": "1234"},
+                {"type": "auth"}, {"type": "forget", "value": 1}, {"type": "reset"}):
+        _denied_item({"m": "s", "t": "PIN", "d": bad}, settings_write=True, security=True)
+
+
+def test_map_delete_backup_and_restore_open_only_with_map_manage():
     for o in (205, 206, 207, 208, 209):
-        assert o not in tables.TASKS
+        assert tables.TASKS[o][1] == "map_manage"
     src = "".join(f.read_text() for f in PKG.rglob("*.py"))
     for o in ("207", "208", "209"):
         assert f"o:{o}" not in src.replace(" ", "") and f'"o": {o}' not in src
@@ -258,7 +297,7 @@ def test_records_are_checked_slot_by_slot():
     ok = [0, 0, 0, 1, 55, 2, 90, 1, 1, 1, 0, 1, 1, 10, 15, 0, 1, 2, 0, 1]
     assert _settings({"m": "s", "t": "PRE", "d": ok}, settings_write=True)["in"][0]["d"] == ok
     assert _settings({"m": "s", "t": "PRE", "d": ok[:16]}, settings_write=True)
-    for slot, bad in ((4, 52), (4, 75), (13, 12), (14, 5), (6, 180), (0, 8), (3, 2), (19, 2)):
+    for slot, bad in ((4, 52), (4, 105), (13, 12), (14, 5), (6, 180), (0, 8), (3, 2), (19, 2)):
         _denied_item({"m": "s", "t": "PRE", "d": ok[:slot] + [bad] + ok[slot + 1:]}, **EVERYTHING)
     _denied_item({"m": "s", "t": "PRE", "d": ok[:15]}, **EVERYTHING)
     _denied_item({"m": "s", "t": "PRE", "d": {"value": ok}}, **EVERYTHING)
@@ -305,6 +344,13 @@ def test_allowed_writes_and_their_ranges():
         _denied_item({"m": "s", "t": "WRP", "d": bad}, **ON)
     for bad in ({"value": 1, "time": [0, 1440]}, {"value": 1, "time": [0]}, {"value": 1, "time": "0-1"}):
         _denied_item({"m": "s", "t": "DND", "d": bad}, **ON)
+    assert _settings({"m": "s", "t": "MSG_ALERT", "d": {"value": [1, 1, 0, 1]}}, settings_write=True)
+    assert _settings({"m": "s", "t": "TIME", "d": {"tz": "Europe/Paris", "time": 1797073246}}, settings_write=True)
+    for bad in ({"value": [1, 1, 1]}, {"value": [1, 1, 2, 1]}, {"value": [True, 1, 1, 1]}):
+        _denied_item({"m": "s", "t": "MSG_ALERT", "d": bad}, **ON)
+    for bad in ({"tz": "Europe/Paris"}, {"tz": "Europe/Paris", "time": 1}, {"tz": "a b", "time": 1797073246},
+                {"tz": "../../x", "time": 1797073246}, {"tz": "Europe/Paris", "time": 1797073246.5}):
+        _denied_item({"m": "s", "t": "TIME", "d": bad}, **ON)
     _denied_item({"m": "s", "t": "FDP", "d": {"value": 1}}, commands=True)  # the other option does not open it
     _denied_item({"m": "s", "t": "FDP", "d": {"value": 1}}, settings_write=1)  # only True turns it on
 
@@ -322,6 +368,9 @@ def test_commands_need_the_option_and_their_exact_shape():
     _denied_item({**zones, "p": 1}, **ON)
     assert _settings({**zones, "d": {"region": [1], "need_bp": True}}, commands=True)
     _denied_item({**zones, "d": {"region": [1], "need_bp": 1}}, **ON)
+    assert _settings({"m": "a", "p": 0, "o": 19}, commands=True)  # relocate, as the plugin builds it
+    _denied_item({"m": "a", "p": 0, "o": 19}, settings_write=True)
+    _denied_item({"m": "a", "p": 0, "o": 19, "d": {}}, **ON)
     _denied_item({"m": "a", "p": 0, "o": 9}, **ON)  # find goes with p 1
     _denied_item({"m": "a", "p": 1, "o": 9, "d": {}}, **ON)
 
@@ -395,7 +444,8 @@ def test_only_two_functions_publish_to_the_mower():
     assert callers == {("robot.py", "_send_ctrl"), ("robot.py", "_send_result")}
     robot_src = (PKG / "robot.py").read_text()
     assert "check_ctrl(method, params, did, commands=self.commands, settings_write=self.settings_write,\n" \
-           "                          map_edit=self.map_edit, schedule_edit=self.schedule_edit, relay=self.relay)" in robot_src
+           "                          map_edit=self.map_edit, schedule_edit=self.schedule_edit, relay=self.relay, " \
+           "**self.families)" in robot_src
     assert "check_result(body, relay=self.relay)" in robot_src
 
 

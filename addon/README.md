@@ -4,10 +4,11 @@ This page is the full reference for the add-on: what each feature does, setup, D
 over MQTT, the garden data and every option. The overview, screenshots and FAQ are in the
 [main README](../README.md).
 
-Version 0.5.19. Commands, settings changes, schedule edits and map edits stay off until you turn on the `commands`,
-`settings_write`, `schedule_edit` or `map_edit` option. Start, pause, most settings, schedule edits, no-go areas, spot
-areas and maintenance points have been sent to a real mower and checked. The rest has only run against a fake mower
-(see What works).
+Version 0.6.1. Commands, settings changes, schedule edits and map edits stay off until you turn on the `commands`,
+`settings_write`, `schedule_edit` or `map_edit` option. The four families (`security`, `map_manage`, `camera`,
+`maintenance`) and the Bluetooth link (`ble`, `wifi_setup`, `remote_control`) are off too. Start, pause, most
+settings, schedule edits, no-go areas, spot areas and maintenance points have been sent to a real mower and checked.
+The rest has only run against a fake mower (see What works).
 
 > You need a TLS certificate chain and key the mower accepts. The mower only trusts chains under the vendor's root,
 > and a certificate authority of your own is refused. This repository does not include one and does not say how to
@@ -25,6 +26,7 @@ areas and maintenance points have been sent to a real mower and checked. The res
 | Firmware (from the `DEV` read) | live |
 | Task, location, docking state and Wi-Fi from the heartbeat | live (docked only: `idle`) |
 | Wi-Fi signal sensor (dBm, from the heartbeat) | the heartbeat byte read live gives -85 dBm (docked), not compared with the app; the sensor has not run on Home Assistant yet |
+| Wi-Fi network sensor (`NET`: the current SSID, attribute `networks` with SSID and signal strength) | mock, format from the vendor app, not seen on this mower yet |
 | AI obstacle photos (`AOP`): sensor, and a switch with `settings_write` | live, 11 Dec: switched on and off, each read back. The A1 Pro has no camera, so it changes nothing there |
 | Device codes from the heartbeat: Error code and Error sensors, Device code event | live (no code set: `0`, `none`); events mock |
 | Garden map: read, md5 check, `GET /api/garden`, a copy of each new map in the add-on's storage | live |
@@ -55,6 +57,7 @@ areas and maintenance points have been sent to a real mower and checked. The res
 | Text language (`settings_write: true`) | live, 11 Dec: changed and restored |
 | Voice language (`settings_write: true`) | live, 11 Dec: French fetched from the add-on's own copy over the LAN with the internet blocked, then switched; read back French |
 | Mow despite rain button (`commands: true`) | mock, never sent |
+| Make 3D map button, 3D map progress sensor (`commands: true` for the button) | mock, format from the vendor app, never sent; whether the mower drives for it is not known |
 | Schedule start time (`settings_write` and `schedule_edit`) | live, 11 Dec: a vendor-app task moved from 08:00 to 10:30, mower answered 0, the vendor app then showed 10:30 |
 | Schedule tasks with days and zones (`settings_write` and `schedule_edit`) | live, 11 Dec: an empty plan got a Monday zone task and a Saturday all-area task, read back exactly, then emptied |
 | Vendor app writes recorded over relay mode (11 Dec): charging window, battery levels, voice prompts, mowing settings (PRE), schedules, continue from the stop point, anti-theft, Find | each has the format the add-on sends |
@@ -66,12 +69,18 @@ areas and maintenance points have been sent to a real mower and checked. The res
 | Mower file uploads answered locally (`GET /api/uploads`) | live, 11 Dec: the mower uploaded its Wi-Fi coverage map right after connecting |
 | Setup page | live (the page answers through ingress) |
 | Built-in DNS | mock |
+| PIN locked and Camera on binary sensors (heartbeat byte 14, bits 5 and 7) | mock; Camera on is offered only when the mower's `CFG` holds `REC` |
+| Set daylight saving time and Set weather adaptation switches (`settings_write: true`, `DLS` and `WRF`) | mock, never sent; offered only when the mower's `CFG` holds the key. What `DLS` does is not known |
+| JSON `task` and `read` actions, the reply event | mock, never sent |
+| The four families (`security`, `map_manage`, `camera`, `maintenance`) | mock, never sent |
+| Bluetooth link (`ble`): reads, Wi-Fi setup, remote control, joystick, mapping steps | mock; the mower was seen advertising and accepting a connection through an ESPHome proxy, no byte sent to it |
 
 Over MQTT discovery, Home Assistant gets about 50 read-only entities: sensors, binary sensors, the `lawn_mower` and
 a Device code event. `commands` adds the `lawn_mower`'s start, pause and dock, plus Stop, Find, Resume, Stop
-returning, Clear error and Mow despite rain buttons. `settings_write` adds a switch, number, select or text for each
+returning, Clear error, Mow despite rain and Make 3D map buttons. `settings_write` adds a switch, number, select or text for each
 setting, and Reset buttons for the consumables. The Device code event fires once per change, with `event_type`
-`error`, `warning`, `maintenance`, `info` or `cleared` and the code, name and level as attributes. You can use it in
+`error`, `warning`, `maintenance`, `info` or `cleared` and the code, name and level as attributes. It also carries
+the answers to the JSON `task` and `read` actions, with `event_type` `reply`. You can use it in
 an automation to send a phone notification.
 
 ### Alerts
@@ -129,7 +138,8 @@ The Mow despite rain button (`commands`) does what the app's button does: it cle
 Home Assistant shows it as unavailable when there is no rain hold, and the add-on refuses it then too.
 
 Stop leaves the mower locked until someone types the PIN on the mower itself (A1 Pro manual). Pause and dock do not.
-Use pause or dock in automations, and keep Stop for when you are standing next to the mower.
+Use pause or dock in automations, and keep Stop for when you are standing next to the mower. The PIN locked binary
+sensor shows the lock from the heartbeat.
 
 ### Commands over MQTT
 
@@ -148,18 +158,20 @@ broker login with other devices.
 
 | Option | Actions |
 |---|---|
-| `commands` | `start`, `pause`, `dock`, `stop`, `find`, `resume`, `stop_returning`; `mow_zones` `{"zones": [ids]}`; `mow_edges` `{"edges": [[zone, contour], ...]}`; `mow_spots` `{"spots": [ids]}`; `go_to_point` `{"points": [ids]}`; `switch_map` `{"map_id": n}`; `clear_error` `{"code": n}` |
+| `commands` | `start`, `pause`, `dock`, `stop`, `find`, `resume`, `stop_returning`; `mow_zones` `{"zones": [ids]}`; `mow_edges` `{"edges": [[zone, contour], ...]}`; `mow_spots` `{"spots": [ids]}`; `go_to_point` `{"points": [ids]}`; `switch_map` `{"map_id": n}`; `clear_error` `{"code": n}`; `make_3d_map` `{"map_id": n}` (leave `map_id` out for the current map) |
 | `settings_write` | `write` `{"key": "VOICE", "d": {...}}` (any write on the allowlist, checked field by field; the anti-theft record and the battery levels have their own paths); `set_preference` `{"field": "cutting_height", "value": 50, "zone": 0}` (zone 0 is the whole map); `set_schedule` `{"slot": 1, "on": true}`; `set_power` `{"recharge": 15, "resume": 100, "resume_after": 1}` (each field optional); `reset_consumable` `{"name": "blades"}` |
 | `settings_write` and `schedule_edit` | `set_schedule_start` `{"slot": 1, "task": 2, "start": "10:30"}` (task numbers in the order the Schedules sensor's `plans` attribute lists them) |
 | `settings_write` and `schedule_edit` | `set_schedule_tasks` `{"slot": 2, "tasks": [{"days": ["monday", "thursday"], "start": "08:00", "mode": "zones", "zones": [1]}, {"days": ["saturday"], "start": "07:30"}]}` replaces every task of the plan; `mode` is `all_area` (default), `zones` or `edges` (`"edges": [[zone, side], ...]`); at most 2 tasks a day at different times, as the app; `"tasks": []` empties the plan |
+| any option | `task` `{"o": opcode, "d": {...}, "via": "ble"}`: any task on the allowlist (`tables.TASKS`, `tables.BLE_TASKS`) except those with their own action (map edits, the 3D map, voice packs); the opcode still needs its own option, and `via` (optional) sends it over the Bluetooth link. `read` `{"key": "MISTA", "d": {...}, "via": "ble"}`: any read on the allowlist. The answer comes on the Device code event with `event_type` `reply`: the answer comes whole only for `PIN`, `MISTA`, `CHECKI` and `SCHDTV3` (answers over 2000 characters are only announced); `DEV`, `NET`, `LOCN` and `REMOTE` answers carry no data; every other read, and every task answer, carries only its shape (key names and types) |
+| `ble`, `remote_control` and `commands` | `joystick` `{"v": linear, "w": angular, "cut": 0/1}`, one frame over Bluetooth (at most 80 and 36, as the app), sent only while the link is up and never queued behind other calls. Keep sending while the stick is off centre, and send `0, 0` to stop; if no new frame comes within 300 ms, the add-on sends the zero frame itself |
 | `map_edit` | `rename_map` `{"name"}`; `set_nogo` `{"shape": "line"/"rectangle"/"circle", "points", "radius", "id"}`; `set_spot_area` `{"points", "id"}`; `set_ignore_area` `{"points", "id"}`; `set_maintenance_point` `{"point", "heading", "id"}`; `delete_item` `{"id", "type": "zone"/"nogo"/"path"/"spot"/"point"/"ignore_area"}`; `rename_zone` `{"zone", "name"}`; `split_zone` `{"zone", "start", "end"}`; `merge_zones` `{"zones": [a, b]}` |
 
 Leave `id` out to create a new item. Map edits run one at a time inside the mower's edit mode. Maintenance points
 are set and deleted in point mode instead, as the app does, because in edit mode the A1 Pro answers but keeps
 nothing. After every edit, including a failed one, the add-on sends "leave edit mode" and reads the map again. If the
 connection drops in between, the mower may stay in edit mode until it reconnects; check the app or restart the mower
-if the map looks locked. Map edits are refused while a task runs. There is no action to delete, back up or restore a
-whole map on the mower, because the add-on has no code for it. Retained messages are ignored, so an old command is
+if the map looks locked. Map edits are refused while a task runs. Deleting, clearing, backing up and restoring a
+whole map go through the `task` action (opcodes 205 to 209) and need `map_manage`. Retained messages are ignored, so an old command is
 never replayed when the add-on restarts.
 
 ### Garden map
@@ -204,6 +216,12 @@ this way right after the mower connects: the add-on reads it and puts it on the 
 value per 2 m cell. When the mower uploads a task's detail file here, the add-on attaches it to that run; this has
 not been seen yet.
 
+The Make 3D map button (or `make_3d_map`) asks the mower to build the 3D map of a map. The 3D map progress sensor
+follows it in percent. Its attributes give `state` (`running`, `done`, `timeout` after 15 min, `failed`, or
+`interrupted` when the mower reconnected meanwhile), `on_mower` (whether the mower reports a stored 3D map) and
+`file_received`. The file itself comes in as an upload and is listed by `GET /api/uploads`. Its format is unknown,
+so any upload after the job, except the `.txt` log, counts as received. None of this has been seen on a mower yet.
+
 ## What does not work (yet)
 
 - Remaining time stays unknown: the mower sends no such value that we know of.
@@ -225,21 +243,25 @@ not been seen yet.
 - Lift alarm: the add-on always writes the off-map and location alarms as off, because they need the Link Module
   (GPS and 4G), which the tested mower does not have. On a mower with a Link Module, turning the lift alarm on or
   off from Home Assistant turns those two off; set them again in the app.
-- Not ported on purpose: the PIN (`PIN`), the alarm (`ARM`), the lock task (op 12) and the location report
-  (`LOCN`). Their formats come from another model's app only, the PIN value encoding is unknown, and a wrong write
-  could lock the owner out of the mower. There is no GPS or 4G here to report a location from.
-- No mapping run. No action deletes, backs up or restores a whole map on the mower.
+- The PIN (`PIN`, with `settings_write` and `security`), the lock task (op 12, `security`), the garden location
+  (`LOCN`, with `settings_write` and `map_manage`) and the robotic arm (`ARM`, with `settings_write` and
+  `maintenance`) follow the vendor plugin's formats and have never been sent to a mower. A wrong PIN write could lock
+  you out of the mower. `ARM` drives the arm of one MOVA model; it is not an alarm.
+- Map management, the camera family and maintenance (`map_manage`, `camera`, `maintenance`) have only run against a
+  fake mower. The camera tasks need a camera, which the A1 Pro does not have. Video streams go through the vendor's
+  P2P cloud service, so the add-on can only turn the camera on or off.
 
 Some app features need the vendor cloud, and the add-on cannot replace them:
 
 - firmware updates (switch back to the cloud for one, see Rollback, and turn auto-update off in the app first);
 - phone push notifications from the app (use the Alerts above instead);
-- the 3D map: the app asks the mower to make one, and the add-on has no command for that;
 - log reports, account sharing and access from outside your home (use Home Assistant's own remote access).
 
-Others only work over Bluetooth from the phone, so a network stand-in cannot carry them: the remote control
-(joystick), and setting up the mower's Wi-Fi. Those keep working in the app while you stand next to the mower, as
-long as the app can reach it.
+Others only work over Bluetooth: the remote control (joystick), changing the mower's Wi-Fi network and the mapping
+steps. The add-on carries them over its Bluetooth link, which needs the companion integration
+(`custom_components/mower_local_ble`, see [docs/BLE.md](../docs/BLE.md)) and a Bluetooth adapter or ESPHome proxy
+within range of the mower. The integration has only run in its unit tests, never inside Home Assistant. The joystick is not usable through a far proxy. No byte has been sent to a mower over this
+link yet. A failed Wi-Fi switch would leave the mower off the network, so test it standing next to the mower.
 
 ## How it works
 
@@ -263,7 +285,9 @@ preferences, schedules) with their arguments in range, the answer to the time qu
 upload address request (an address on this network only). `commands: true` adds the command tasks listed above.
 `settings_write: true` adds the settings writes, each record checked slot by slot against its allowed values.
 `schedule_edit: true` together with `settings_write` adds the schedule content writes, and `map_edit: true` adds the
-map edit tasks. Anything else is refused before it is sent. With all four options off the Home Assistant
+map edit tasks. Each family option adds its own tasks, and with `settings_write` its own writes. Anything else is
+refused before it is sent. Requests over the Bluetooth link go through the same allowlist (`guard.check_ble`), which
+also holds the Bluetooth-only opcodes; the MQTT path never accepts those. With every option off the Home Assistant
 side subscribes to nothing, so nothing from Home Assistant can reach the mower.
 
 ## Install
@@ -314,7 +338,8 @@ tasks. Relay mode records what the app sends while it keeps working normally, so
 In relay mode the add-on passes the mower's session to the vendor broker byte for byte, in both directions, except
 firmware updates (below). The mower's CONNECT, with its credentials, goes to the vendor broker as it would without
 the add-on, and is never logged or recorded. The add-on sends nothing of its own: no reads, no commands, no time
-answer. `commands`, `settings_write`, `schedule_edit` and `map_edit` are treated as off. Entities only change from
+answer. Every option that sends something (`commands`, `settings_write`, `schedule_edit`, `map_edit`, the four
+families and the Bluetooth options) is treated as off. Entities only change from
 what passes by (the mower's property pushes and its replies to the app's reads), so many of them stay unknown.
 
 Every PUBLISH, both ways, goes to `/data/relay/<date>.jsonl` in the add-on's storage, one JSON object per line. A
@@ -385,12 +410,12 @@ closes the mower's session and logs why; the mower dials again. The DNS rollback
 4. Stop or uninstall the add-on. Its entities become unavailable; delete them in Home Assistant if you like.
 
 With all options off the add-on only reads, so there is nothing to undo on the mower. Anything you changed while
-`settings_write`, `schedule_edit` or `map_edit` was on (settings, schedules, the map, consumable counters) stays on
-the mower after a rollback; change it back in the app.
+another option was on (settings, schedules, the map, the PIN, the Wi-Fi network, consumable counters) stays on the
+mower after a rollback; change it back in the app.
 
 ## Safety options
 
-The add-on starts read-only. Each of four options unlocks one part of the rest, and all four are off by default:
+The add-on starts read-only. Each of these options unlocks one part of the rest, and all are off by default:
 
 - `commands`: start, pause, dock, stop, resume and the other tasks that move the mower;
 - `settings_write`: settings, schedules on/off, mowing preferences and consumable resets. This includes safety
@@ -400,12 +425,21 @@ The add-on starts read-only. Each of four options unlocks one part of the rest, 
   (days, start, all area, zones or edges; at most 2 tasks a day). Before each change the add-on keeps a copy of the
   schedule document in its storage (`schedules/`, the five newest per map). It does not restore that copy by itself.
   The change is refused while a task runs or is paused;
-- `map_edit`: changes to the mower's map.
+- `map_edit`: changes to the mower's map;
+- `security`: the lock task, and with `settings_write` the PIN write;
+- `map_manage`: map clear, delete, backup and restore, map expansion, learning and the building steps, and with
+  `settings_write` the garden location. On its own it can delete the mower's map;
+- `camera`: patrol, the video switch, photos and AI obstacles, and with `settings_write` person detection, patrol
+  items and ignoring an AI obstacle;
+- `maintenance`: plan tasks, cutter calibration, and with `settings_write` the self-check, debug mode and the
+  robotic arm;
+- `ble`: the Bluetooth link. `wifi_setup` adds the Wi-Fi change and `remote_control` (with `commands`) the remote
+  control and the joystick.
 
-With all four off, the Home Assistant side subscribes to no command topic and the allowlist in
+With all of them off, the Home Assistant side subscribes to no command topic and the allowlist in
 `mower_local/guard.py` only lets reads and the time and upload address answers through. A moving mower can hurt
-people and pets, so check the garden before you start it from an automation, the same as with the app. Whole-map
-delete, backup on the mower and restore have no code at all, whatever the options say.
+people and pets, so check the garden before you start it from an automation, the same as with the app. A firmware
+update (task 8) and reset (task 0) are never sent, whatever the options say, and the Bluetooth-only opcodes never go over MQTT.
 
 Once the mower's internet access is blocked, the vendor app can no longer reach it either. If the add-on is then
 stopped, crashed or unreachable while the mower is mowing, the only way to stop it is the STOP button on the mower.
@@ -432,6 +466,15 @@ stopped, crashed or unreachable while the mower is mowing, the only way to stop 
 | `settings_write` | `false` | `true`: Home Assistant may change settings, schedules on/off and reset consumables. |
 | `schedule_edit` | `false` | `true` (with `settings_write`): Home Assistant may move a schedule task's start time and replace a plan's tasks. |
 | `map_edit` | `false` | `true`: Home Assistant may change the mower's map (no-go areas, zones, spot areas, names). |
+| `security` | `false` | `true`: the lock task, and with `settings_write` the PIN write. |
+| `map_manage` | `false` | `true`: map clear, delete, backup, restore, expansion, learning and building steps, and with `settings_write` the garden location. |
+| `camera` | `false` | `true` (camera models): patrol, video switch, photos, AI obstacles, and with `settings_write` person detection and patrol items. |
+| `maintenance` | `false` | `true`: plan tasks, cutter calibration, and with `settings_write` self-check, debug mode and the robotic arm. |
+| `ble` | `false` | `true`: open the Bluetooth link for the companion integration (docs/BLE.md). |
+| `wifi_setup` | `false` | `true` (with `ble`): add, switch or delete the mower's Wi-Fi network (task 14). |
+| `remote_control` | `false` | `true` (with `ble` and `commands`): remote control (tasks 2, 3, 15) and joystick frames over Bluetooth. |
+| `ble_port` | `19978` | Loopback port the companion integration connects to. |
+| `ble_token` | empty | Secret the companion integration must give, at least 12 characters. Empty or shorter: no Bluetooth link. |
 | `mode` | `local` | `relay`: pass the mower's session to the vendor broker and record it (see Relay mode). |
 | `upstream_host` | empty | Relay mode: the vendor broker's IPv4 address. Empty: looked up over DNS-over-HTTPS (1.1.1.1, then Google). |
 | `upstream_fingerprint` | empty | Relay mode: the sha256 of the vendor broker's certificate. When set, it replaces the system CA check. |
@@ -448,7 +491,7 @@ the evidence is.
 
 ## Development
 
-Standard library only, Python 3.12 or newer. Run the tests (515) with `python -m pytest` from the repository root.
+Standard library only, Python 3.12 or newer. Run the tests (628) with `python -m pytest` from the repository root.
 `tests/test_no_private.py` fails the build if a certificate, a private address, a MAC address or an e-mail address
 gets into the tree.
 

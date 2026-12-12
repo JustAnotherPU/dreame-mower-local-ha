@@ -1,0 +1,23 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to the Dreame Mower Local add-on",
+        "description": "The add-on builds every Bluetooth frame; this integration only carries the bytes. The token is on the add-on's setup page.",
+        "data": {
+          "host": "Add-on host",
+          "port": "Bluetooth link port",
+          "token": "Token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the add-on, or it did not answer within 5 seconds.",
+      "invalid_auth": "The add-on refused the token."
+    },
+    "abort": {
+      "already_configured": "This mower is already set up.",
+      "already_in_progress": "Setup is already in progress."
+    }
+  }
+}

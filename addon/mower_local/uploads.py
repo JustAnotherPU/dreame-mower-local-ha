@@ -13,6 +13,8 @@ import re
 import secrets
 import time
 
+from . import httpd
+
 log = logging.getLogger(__name__)
 
 PREFIX = "device-log/pack/000000"
@@ -33,6 +35,19 @@ def presign_reply(suffix, base, did, now):
     return {"result": {suffix: {"url": f"{base}/{PREFIX}/{obj}?Expires={exp}&OSSAccessKeyId=local&Signature=local",
                                 "method": "PUT", "ok": True, "obj_name": obj, "expires_time": exp,
                                 "pwd": secrets.token_urlsafe(16)}}}
+
+
+def shown(suffix):
+    """A suffix as it may be logged: letters, digits and dots, 24 characters at most, runs of 6 digits or more (a DID)
+    replaced. Never a whole object name: those hold the DID."""
+    return re.sub(r"\d{6,}", "#", re.sub(r"[^A-Za-z0-9.]", "?", suffix[:24]))
+
+
+def refusal(suffix):
+    """Why presign_reply refused a suffix, for the log."""
+    if not isinstance(suffix, str):
+        return "suffix missing or not text"
+    return f"suffix {shown(suffix)!r} ({len(suffix)} characters) is not letters and digits with up to 3 dotted parts"
 
 
 def resolve(root, obj):
@@ -106,12 +121,16 @@ class Uploads:
         except ValueError:
             return 403, "forbidden", {}
         if (known and str(peer) != known) or not (peer.is_private or peer.is_loopback):
+            log.info("upload refused: not from the mower's address")
             return 403, "forbidden", {}  # only the mower (its pinned address, once known) writes uploads
+        ext = shown(req.path.rsplit("/", 1)[-1].partition(".")[2])
         if not req.path.startswith(f"/{PREFIX}/"):
+            log.info("upload refused: not under the upload path (.%s)", ext)
             return 404, "not found", {}
         try:
             target = resolve(self.root, req.path[len(PREFIX) + 2:])
         except ValueError:
+            log.info("upload refused: object name rejected (.%s)", ext)
             return 400, "bad object name", {}
         part = target.with_name(target.name + ".part")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -123,8 +142,10 @@ class Uploads:
                     f.write(piece)
                     size += len(piece)
             os.replace(part, target)
-        except BaseException:
+        except BaseException as e:
             part.unlink(missing_ok=True)
+            log.warning("upload of a .%s file not stored after %d bytes: %s", ext, size, e if isinstance(
+                e, httpd.BadRequest) else type(e).__name__)  # BadRequest texts are fixed ("body too large")
             raise
         log.info("mower upload stored: .%s, %d bytes", target.name.rsplit(".", 1)[-1], size)  # the name holds the DID
         try:

@@ -1,6 +1,6 @@
 # Kept flat (one "key: value" per line, values quoted) so tests/test_addon_packaging.py can read it without a YAML library.
 name: "Dreame Mower Local"
-version: "0.5.19"
+version: "0.6.1"
 slug: "mower_local"
 description: "Local stand-in for the Dreame cloud for Dreame and MOVA robot mowers"
 arch:
@@ -50,6 +50,15 @@ options:
   settings_write: false
   schedule_edit: false
   map_edit: false
+  security: false
+  map_manage: false
+  camera: false
+  maintenance: false
+  ble: false
+  wifi_setup: false
+  remote_control: false
+  ble_port: 19978
+  ble_token: ""
   mode: "local"
   upstream_host: ""
   upstream_fingerprint: ""
@@ -80,6 +89,15 @@ schema:
   settings_write: "bool"
   schedule_edit: "bool"
   map_edit: "bool"
+  security: "bool"
+  map_manage: "bool"
+  camera: "bool"
+  maintenance: "bool"
+  ble: "bool"
+  wifi_setup: "bool"
+  remote_control: "bool"
+  ble_port: "port"
+  ble_token: "password?"
   mode: "list(local|relay)"
   upstream_host: "str?"
   upstream_fingerprint: "str?"

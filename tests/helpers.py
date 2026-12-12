@@ -61,7 +61,7 @@ def schedule_blob(*tasks):
 CFG = {"WRP": [1, 6, 1], "FDP": 1, "DND": [1, 1260, 420], "TIME": "Zone/Placeholder", "LANG": [2, 3], "VOL": 50,
        "LOW": [0, 1320, 360], "BAT": [15, 95, 1, 0, 1320, 360], "ATA": [1, 0, 0], "BP": [1, 3],
        "LIT": [0, 1200, 360, 1, 1, 0, 1], "VOICE": [1, 1, 0, 1], "CLS": 0, "PATH": True, "PROT": 0, "STUN": 1, "AOP": 0,
-       "VER": 7, "MSG_ALERT": [1, 1]}
+       "VER": 7, "MSG_ALERT": [1, 1, 0, 1], "DLS": 0, "WRF": 1}
 SCHEDULE = {"d": [[0, 1, "Summer", schedule_blob((1, 1, 540, [1, 2]), (4, 0, 600, []))], [1, 0, ""]], "v": 7}
 
 
@@ -72,6 +72,10 @@ class FakeMower:
     def __init__(self, broker, document=None, cfg=None, schedule=None, mpos=None, pose=None, schedule_v2=False, status=13):
         self.point_mode = True  # its answer to task 222 (point mode)
         self.voice_progress = (40, 100)  # its 2:53 pushes after task 16
+        self.map3d_progress = (30, 100)  # its 2:54 pushes after task 10
+        self.obj_name = []  # OBJ type 3dmap: a name per map once a 3D map exists
+        self.net = {"current": "ExampleNet", "list": [{"ssid": "ExampleNet", "rssi": -48},
+                                                      {"ssid": "ExampleGuest", "rssi": -71}]}
         self.broker = broker
         self.writes, self.upload, self.ata_swaps = [], None, False
         self.schedule_v2 = schedule_v2  # True: only the older SCHDIV2/SCHDDV2 keys answer
@@ -151,6 +155,11 @@ class FakeMower:
             for pct in self.voice_progress:
                 asyncio.get_running_loop().call_soon(self.broker.push, f"/status/{DID}/uid-placeholder-77/m/eu/",
                     json.dumps({"method": "properties_changed", "params": [{"siid": 2, "piid": 53, "value": pct}]}).encode())
+        if item["m"] == "a" and item["o"] == 10:  # a 3D map: progress pushes, then OBJ names it
+            for pct in self.map3d_progress:
+                asyncio.get_running_loop().call_soon(self.broker.push, f"/status/{DID}/uid-placeholder-77/m/eu/",
+                    json.dumps({"method": "properties_changed", "params": [{"siid": 2, "piid": 54, "value": pct}]}).encode())
+            self.obj_name = ["obj-placeholder"]
         if item["m"] == "s":
             return self.write(item["t"], item["d"])
         if item["m"] != "g":
@@ -185,6 +194,10 @@ class FakeMower:
             return 0, {"obstacle": [{"id": 1, "type": 0, "data": [[100, 100], [120, 100], [120, 130]]}]}
         if key == "PREI":
             return 0, {"type": 1, "ver": [[1, 3], [2, 4]]}
+        if key == "OBJ":
+            return 0, {"name": self.obj_name}
+        if key == "NET":
+            return 0, self.net
         if key == "RGBPSTA":
             return 0, [{"rg_id": 2, "pro": 4250, "bp_ts": "20261210", "bp_ts_utc": 1765411200}]
         if key == "MITRC":

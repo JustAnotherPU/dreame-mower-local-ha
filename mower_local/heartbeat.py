@@ -33,6 +33,9 @@ class Heartbeat:
     location: str
     docking: str | None
     wifi_dbm: int | None
+    pin_locked: bool = False  # byte 14 bit 5: the PIN lock is on (vendor plugin's parseRobotState)
+    camera_on: bool = False  # byte 14 bit 7: camera models, the camera is open
+    lte: int | None = None  # byte 18 as a signed byte: 127 no 4G module, 126 present but not usable, < 0 signal
 
 
 def decode(value):
@@ -47,7 +50,8 @@ def decode(value):
     dock = (value[14] >> 2) & 0x07
     return Heartbeat(battery=value[11] & 0x7F, charging=bool(value[11] & 0x80), main_state=main, task=task,
                      location=LOCATION[value[14] & 0x03], docking=DOCKING[dock] if dock < len(DOCKING) else None,
-                     wifi_dbm=value[17] - 256 if value[17] > 128 else None)
+                     wifi_dbm=value[17] - 256 if value[17] > 128 else None, pin_locked=bool(value[14] & 0x20),
+                     camera_on=bool(value[14] & 0x80), lte=value[18] - 256 if value[18] > 127 else value[18])
 
 
 def consistent(hb, battery_percent):
