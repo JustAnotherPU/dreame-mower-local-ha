@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.5
+
+- Relay mode: settings no longer stay unknown after a restart. The vendor app's CFG reads (child lock, lights,
+  frost and rain protection, do not disturb, charging window and the other CFG settings), its map-wide PRE reads
+  and writes (cutting height, mowing mode and the other mowing preferences) and its RPET reads (rain hold) are taken
+  from the mower's answers as they pass, and kept on disk with the consumables.
+
+## 0.6.4
+
+- Relay mode: right after a restart, before the mower pushes its status, the mower entity reads "docked" when the
+  trusted heartbeat says the mower is in the station, instead of unknown. A pushed status always wins.
+
+## 0.6.3
+
+- Relay mode: blades, brush and maintenance life and the lifetime totals no longer wait for a poll the add-on never
+  makes. Every CMS or MIHIS read the vendor app does is taken from the mower's answer as it passes, and so is a
+  consumable reset made in the app. The last readings are kept on disk across restarts. Each finished task adds its
+  mowing minutes the way the mower counts them (blade, brush and maintenance minutes all grow by the mowing time)
+  until the next real reading; the blades entity shows the minutes counted since in `counted_since_read_min`.
+
+## 0.6.2
+
+- Relay mode: battery, task, Wi-Fi signal and device codes no longer stay unknown after the add-on restarts. In relay
+  mode the add-on sends nothing, so the 3:1 battery only comes back when the mower pushes it, which a docked, charged
+  mower may not do for days. The 1:1 heartbeat (polled by the vendor cloud) is now trusted on its own on a firmware
+  where it has already been seen to agree with 3:1, either built in (4.3.6_0623 on the A1 Pro) or remembered from
+  an earlier agreement. A 3:1 that disagrees still wins. Blades and other consumables still wait for the next read.
+
 ## 0.6.1
 
 - Features the A1 Pro lacks but other models have are offered on those models only. The add-on reads the model id

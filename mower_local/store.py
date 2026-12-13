@@ -11,6 +11,8 @@ from . import uploads
 DID_FILE = "device_id"
 ROBOT_ADDRESS = "robot_address.json"  # {"peer", "local"}: the mower's address and the one it reached, pinned
 LAST_FIRMWARE = "last_firmware"  # the mower's last reported firmware, kept across restarts
+COUNTS = "counts.json"  # last CMS and MIHIS readings and the mission minutes counted since (robot.counts)
+HB_FIRMWARE = "heartbeat_firmware"  # the firmware on which the 1:1 heartbeat agreed with 3:1 (robot.heartbeat())
 WORKLOG = "worklog.jsonl"  # one finished task per line (the 4:1 event), newest last
 WORKLOG_KEEP = 1000
 MAPS = "maps"  # copies of each map document read, maps/map<n>-<md5 prefix>.json
@@ -83,16 +85,34 @@ class Store:
     def forget_robot_address(self):
         (self.root / ROBOT_ADDRESS).unlink(missing_ok=True)
 
-    def last_firmware(self):
+    def _line(self, name):
         try:
-            fw = (self.root / LAST_FIRMWARE).read_text().strip()
+            fw = (self.root / name).read_text().strip()
         except (OSError, UnicodeDecodeError):
             return None
         return fw[:64] if fw and "\n" not in fw else None
 
+    def _keep_line(self, name, fw):
+        if isinstance(fw, str) and fw and "\n" not in fw and fw != self._line(name):
+            self.write_atomic(name, fw.encode() + b"\n")
+
+    def last_firmware(self):
+        return self._line(LAST_FIRMWARE)
+
     def remember_firmware(self, fw):
-        if isinstance(fw, str) and fw and "\n" not in fw and fw != self.last_firmware():
-            self.write_atomic(LAST_FIRMWARE, fw.encode() + b"\n")
+        self._keep_line(LAST_FIRMWARE, fw)
+
+    def counts(self):
+        return self.read_json(COUNTS)
+
+    def keep_counts(self, doc):
+        self.write_atomic(COUNTS, json.dumps(doc, separators=(",", ":")).encode())
+
+    def heartbeat_firmware(self):
+        return self._line(HB_FIRMWARE)
+
+    def remember_heartbeat_firmware(self, fw):
+        self._keep_line(HB_FIRMWARE, fw)
 
     def worklog(self):
         """The stored work log, oldest first; unreadable lines are skipped."""

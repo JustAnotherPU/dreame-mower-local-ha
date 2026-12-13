@@ -112,8 +112,10 @@ def states(robot):
         any(v == 0 for v in lives if v is not None) or any(c in (28, 29, 30) for c in now or ()))
     plan_on = {p["slot"]: p["enabled"] for p in plans or ()}
     return {
-        "mower": activity(cache),
-        "battery": _text(_int(cache, tables.BATTERY)),
+        # no 2:1 yet (relay mode after a restart: it waits for a push): a trusted heartbeat still says "in station"
+        "mower": "docked" if _int(cache, tables.STATUS) is None and hb is not None and hb.docking == "in_station"
+        else activity(cache),
+        "battery": _text(robot.battery()),
         "status": status_name(cache),
         "error": _text(worst if now is not None and worst is not None else (
             0 if now is not None or (announced is not None and codes.is_info(announced)) else announced)),
@@ -301,4 +303,5 @@ def attributes(robot):
 
 def _used(robot, name):
     c = next((x for x in robot.consumables or () if x["name"] == name), None)
-    return {} if c is None else {"used_hours": round(c["used_min"] / 60, 1)}
+    return {} if c is None else {"used_hours": round(c["used_min"] / 60, 1),
+                                 "counted_since_read_min": robot.counts.get("added_min", 0)}

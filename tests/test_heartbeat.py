@@ -84,3 +84,62 @@ def test_pin_and_camera_bits_of_byte_14():
     assert hb.pin_locked and not hb.camera_on and hb.location == heartbeat.decode(RECORDED).location
     v[14] = v[14] | 0x80
     assert heartbeat.decode(v).camera_on
+
+
+def fresh(firmware, hb_firmware=None, battery=None):
+    """A relay-mode robot just after a restart: the heartbeat passed by, 3:1 did not (nothing is read)."""
+    r = Robot(FakeBroker(), relay=True)
+    r.firmware, r.hb_firmware = firmware, hb_firmware
+    r.cache[tables.HEARTBEAT] = list(RECORDED)
+    if battery is not None:
+        r.cache[tables.BATTERY] = battery
+    return r
+
+
+def test_no_3_1_after_a_restart_trusts_the_heartbeat_on_a_proved_firmware():
+    s = entities.states(fresh("4.3.6_0623"))
+    assert (s["battery"], s["task"], s["wifi_signal"]) == ("100", "idle", "-85")
+    assert tables.BATTERY not in fresh("4.3.6_0623").cache  # read from byte 11, never written as 3:1
+
+
+def test_no_3_1_on_an_unproved_firmware_shows_nothing():
+    s = entities.states(fresh("9.9.9_0000"))
+    assert (s["battery"], s["task"]) == (entities.UNKNOWN, entities.UNKNOWN)
+    assert entities.states(fresh(None))["battery"] == entities.UNKNOWN
+
+
+def test_agreement_with_3_1_proves_a_new_firmware_and_is_kept():
+    r, kept = fresh("9.9.9_0000", battery=100), []
+    r.remember_hb_firmware = kept.append
+    assert r.heartbeat() is not None and kept == ["9.9.9_0000"] and r.hb_firmware == "9.9.9_0000"
+    r.heartbeat()
+    assert kept == ["9.9.9_0000"]  # kept once
+    assert entities.states(fresh("9.9.9_0000", hb_firmware="9.9.9_0000"))["battery"] == "100"  # after a restart
+
+
+def test_a_disagreeing_3_1_still_wins_on_a_proved_firmware():
+    r = fresh("4.3.6_0623", battery=55)
+    assert r.heartbeat() is None and r.battery() == 55
+    s = entities.states(r)
+    assert (s["battery"], s["task"]) == ("55", entities.UNKNOWN)
+
+
+def test_store_keeps_the_heartbeat_firmware(tmp_path):
+    from mower_local.store import Store
+    st = Store(tmp_path)
+    assert st.heartbeat_firmware() is None
+    st.remember_heartbeat_firmware("4.3.6_0623")
+    assert Store(tmp_path).heartbeat_firmware() == "4.3.6_0623" and st.last_firmware() is None
+    st.remember_heartbeat_firmware("bad\nvalue")
+    assert st.heartbeat_firmware() == "4.3.6_0623"
+
+
+def test_no_2_1_after_a_restart_a_heartbeat_in_station_says_docked():
+    r = fresh("4.3.6_0623")
+    assert entities.states(r)["mower"] == "docked" and entities.states(r)["status"] == entities.UNKNOWN
+    away = fresh("4.3.6_0623")
+    away.cache[tables.HEARTBEAT][14] = 0x07  # located, out of the station
+    assert entities.states(away)["mower"] == "none"
+    assert entities.states(fresh("9.9.9_0000"))["mower"] == "none"  # heartbeat not trusted
+    r.cache[tables.STATUS] = 1  # a pushed 2:1 always wins
+    assert entities.states(r)["mower"] == "mowing"

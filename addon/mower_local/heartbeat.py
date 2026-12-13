@@ -15,6 +15,11 @@ taken from the cloud integration: only "idle" (docked) has been seen on this mow
 """
 from dataclasses import dataclass
 
+# Firmware builds on which consistent() was seen true on a real mower: the offsets above are proved there, so the
+# heartbeat is trusted while 3:1 is still unknown (relay mode reads nothing; after a restart 3:1 waits for a push).
+# 4.3.6_0623: A1 Pro, RECORDED in tests/test_heartbeat.py and the task sensor live on 10 Dec.
+CHECKED = frozenset({"4.3.6_0623"})
+
 LENGTH = 20
 FRAME = 0xCE
 MOWING = 4  # main state while a task runs

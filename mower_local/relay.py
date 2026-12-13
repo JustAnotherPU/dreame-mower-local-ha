@@ -215,6 +215,7 @@ class Recorder:
         self._now = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
         self.recent = collections.deque(maxlen=RECENT)
         self._waiting = {}  # command id -> its entry in recent
+        self.on_reply = lambda command, reply: None  # __main__: robot.relay_reply, with the masked bodies
         self.failed = False
         self._path, self._size = None, 0  # the file being written and its size
 
@@ -271,7 +272,12 @@ class Recorder:
                 while len(self._waiting) > RECENT:
                     self._waiting.pop(next(iter(self._waiting)))
         elif direction == "from_mower" and rid in self._waiting and topic.startswith("/recv/"):
-            self._waiting.pop(rid)["reply"] = _mask(inner, did)
+            cmd = self._waiting.pop(rid)
+            cmd["reply"] = _mask(inner, did)
+            try:
+                self.on_reply(cmd["body"], cmd["reply"])
+            except Exception:
+                log.exception("relay: reading an app reply failed")
 
     def _write(self, entry):
         line = (json.dumps(entry, separators=(",", ":"), ensure_ascii=False) + "\n").encode()

@@ -312,6 +312,9 @@ async def start(cfg, root, host=None):
                               map_edit=cfg.map_edit, schedule_edit=cfg.schedule_edit, relay=cfg.relay,
                               model=cfg.device_model, **{f: getattr(cfg, f) for f in tables.FAMILIES})
     robot.recorder = recorder = relay.Recorder(store.root, did=lambda: broker.did)
+    recorder.on_reply = robot.relay_reply
+    robot.restore_counts(store.counts())
+    robot.on_counts = store.keep_counts
     if cfg.ble is True and not cfg.relay:
         if not cfg.ble_token or len(cfg.ble_token) < 12:
             log.warning("ble is on but ble_token is empty or shorter than 12 characters: no Bluetooth link")
@@ -331,6 +334,7 @@ async def start(cfg, root, host=None):
         if not broker.relay_block_ota:
             log.warning("relay_block_ota is off: a firmware update from the vendor cloud would reach the mower")
     robot.firmware, robot.remember_firmware = store.last_firmware(), store.remember_firmware
+    robot.hb_firmware, robot.remember_hb_firmware = store.heartbeat_firmware(), store.remember_heartbeat_firmware
     robot.worklog.extend(store.worklog()[-robot.worklog.maxlen:])
     robot.on_mission, robot.on_map, robot.on_run = store.add_mission, store.keep_map, store.keep_run
     robot.on_schedule_backup = store.keep_schedule

@@ -146,6 +146,8 @@ class Robot:
         self.cache = {}  # (siid, piid) -> value, tables.KEPT pairs only
         self.firmware = None
         self.remember_firmware = lambda fw: None  # __main__: persist it
+        self.hb_firmware = None  # the firmware on which the heartbeat was seen to agree with 3:1 (heartbeat())
+        self.remember_hb_firmware = lambda fw: None  # __main__: persist it
         self.last_seen = None
         self.settings = {}  # settings.KEPT keys of CFG only
         self.cfg_keys = None  # the names of every key the mower's CFG holds (no values); None until CFG is read
@@ -160,6 +162,11 @@ class Robot:
         self.zone_preferences = {}  # zone id -> settings.preference(), when per_zone
         self.consumables = None  # settings.consumables()
         self.totals = None  # settings.totals()
+        # last readings kept on disk (relay mode reads nothing; a restart must not blank them): "cms" CMS minutes,
+        # "mihis" MIHIS d, "added_min" mission minutes counted since the last CMS, "cfg" settings.pick(CFG) and
+        # "cfg_keys", "pre" the map-wide PRE record, "rain" RPET endTime
+        self.counts = {}
+        self.on_counts = lambda doc: None  # __main__: persist self.counts
         self.rain_until = None  # unix s rain protection holds the mower until, 0 when it does not
         self.obstacles = []  # mapdata.obstacles() of the current map
         self.stop_points = None  # RGBPSTA rows: where an unfinished task will go on
@@ -203,10 +210,29 @@ class Robot:
         return frozenset(self.cfg_keys or ()) | capabilities.flags(self.model, self.firmware, self.lte_seen)
 
     def heartbeat(self):
-        """The decoded 1:1 heartbeat when it agrees with the 3:1 battery, else None (heartbeat.py says why)."""
+        """The decoded 1:1 heartbeat when it agrees with the 3:1 battery, else None (heartbeat.py says why).
+
+        While 3:1 is unknown it is trusted on a firmware whose layout is already proved: heartbeat.CHECKED, or one
+        on which it agreed with 3:1 before (kept across restarts). A 3:1 that disagrees always wins."""
         hb = heartbeat.decode(self.cache.get(tables.HEARTBEAT))
         battery = self.cache.get(tables.BATTERY)
-        return hb if heartbeat.consistent(hb, battery if type(battery) is int else None) else None
+        if type(battery) is int:
+            if not heartbeat.consistent(hb, battery):
+                return None
+            if self.firmware is not None and self.hb_firmware != self.firmware:
+                self.hb_firmware = self.firmware
+                self.remember_hb_firmware(self.firmware)
+            return hb
+        fw = self.firmware
+        return hb if fw is not None and (fw in heartbeat.CHECKED or fw == self.hb_firmware) else None
+
+    def battery(self):
+        """Battery percent: 3:1, else byte 11 of a trusted heartbeat, else None."""
+        battery = self.cache.get(tables.BATTERY)
+        if type(battery) is int:
+            return battery
+        hb = self.heartbeat()
+        return None if hb is None else hb.battery
 
     def state(self):
         """Snapshot for GET /api/state: decoded values only, never the serial, the MAC or the garden geometry."""
@@ -388,11 +414,107 @@ class Robot:
     async def read_consumables(self):
         r, d = await self.read_setting("CMS")
         self.consumables = settings.consumables(d) if r in (None, 0) else None
+        if self.consumables is not None:
+            self._read_counts("cms", d["value"])
         return d if r in (None, 0) else None
 
     async def read_totals(self):
         r, d = await self.read_setting("MIHIS")
         self.totals = settings.totals(d) if r in (None, 0) else None
+        if self.totals is not None:
+            self._read_counts("mihis", d)
+
+    # ------------------------------------------------- consumables and totals without a poll (relay mode, restarts)
+
+    def restore_counts(self, doc):
+        """At start: the last CMS and MIHIS kept on disk, advanced by the missions counted since."""
+        if not isinstance(doc, dict):
+            return
+        cms, mihis, pre = doc.get("cms"), doc.get("mihis"), doc.get("pre")
+        added = doc.get("added_min") if type(doc.get("added_min")) is int else 0
+        self.counts = {"cms": cms if settings.consumables({"value": cms}) else None,
+                       "mihis": mihis if settings.totals(mihis) else None, "added_min": added,
+                       "cfg": settings.pick(doc.get("cfg")) or None,
+                       "cfg_keys": [k for k in doc.get("cfg_keys") or () if isinstance(k, str)][:256] or None,
+                       "pre": pre if settings.preference(pre) else None,
+                       "rain": doc.get("rain") if type(doc.get("rain")) is int else None}
+        self._show_counts()
+
+    def _show_counts(self):
+        c = self.counts
+        if c.get("cms") is not None:
+            self.consumables = settings.consumables({"value": c["cms"]})
+        if c.get("mihis") is not None:
+            self.totals = settings.totals(c["mihis"])
+        if c.get("cfg"):
+            self.settings = settings.pick(c["cfg"])
+            if c.get("cfg_keys"):
+                self.cfg_keys = frozenset(c["cfg_keys"])
+        if c.get("pre") is not None:
+            self.pre_record, self.preference = list(c["pre"]), settings.preference(c["pre"])
+        if c.get("rain") is not None:
+            self.rain_until = c["rain"]
+
+    def _keep_counts(self):
+        try:
+            self.on_counts(self.counts)
+        except OSError as e:
+            log.warning("consumables not stored: %s", type(e).__name__)
+
+    def _read_counts(self, key, value):
+        """A real reading from the mower (a poll, or the vendor app's read seen in relay mode) replaces the count."""
+        self.counts = {**self.counts, key: value, **({"added_min": 0} if key == "cms" else {})}
+        self._show_counts()
+        self._keep_counts()
+
+    def _count_mission(self, entry):
+        """A finished task, counted the way the mower counts (CMS: blade, brush and service minutes all grow by the
+        mowing time, measured equal on the A1 Pro) until the next real reading."""
+        minutes = entry.get("duration_min")
+        known = self.counts.get("cms") or self.counts.get("mihis")
+        if type(minutes) is not int or not 0 < minutes < 24 * 60 or not known:
+            return
+        cms, mihis = self.counts.get("cms"), self.counts.get("mihis")
+        if cms is not None:
+            cms = [v + minutes for v in cms[:len(settings.CONSUMABLES)]] + list(cms[len(settings.CONSUMABLES):])
+        if mihis is not None:
+            mihis = {**mihis, "time": mihis["time"] + minutes, "count": mihis["count"] + 1,
+                     "area": round(mihis["area"] + entry.get("area_m2", 0), 2)}
+        self.counts = {**self.counts, "cms": cms, "mihis": mihis,
+                       "added_min": self.counts.get("added_min", 0) + minutes}
+        self._show_counts()
+        self._keep_counts()
+
+    def relay_reply(self, command, reply):
+        """Relay mode: a 2:50 call the vendor app made and the mower's answer. A CMS, MIHIS, CFG, map-wide PRE or
+        RPET read, or a CMS write (a consumable reset), gives the same readings a poll would."""
+        p = command.get("params") if isinstance(command, dict) and command.get("method") == "action" else None
+        items = p.get("in") if isinstance(p, dict) and (p.get("siid"), p.get("aiid")) == tables.SETTINGS_ACTION else None
+        if not (isinstance(items, list) and len(items) == 1 and isinstance(items[0], dict)):
+            return
+        m, t = items[0].get("m"), items[0].get("t")
+        r, d = _out(reply.get("result") if isinstance(reply, dict) else None)
+        if r not in (None, 0):
+            return
+        if m == tables.READ_MODE and t == "CMS" and "d" not in items[0] and settings.consumables(d):
+            self._read_counts("cms", d["value"])
+        elif m == tables.READ_MODE and t == "MIHIS" and "d" not in items[0] and settings.totals(d):
+            self._read_counts("mihis", d)
+        elif m == tables.WRITE_MODE and t == "CMS" and settings.consumables(items[0].get("d")):
+            self._read_counts("cms", items[0]["d"]["value"])
+        elif m == tables.READ_MODE and t == "CFG" and "d" not in items[0] and isinstance(d, dict) and settings.pick(d):
+            if settings.consumables({"value": d.get("CMS")}):
+                self.counts = {**self.counts, "cms": d["CMS"], "added_min": 0}
+            self.counts["cfg_keys"] = sorted(k for k in d if isinstance(k, str) and k.isalnum() and len(k) <= 16)
+            self._read_counts("cfg", settings.pick(d))
+        elif m == tables.READ_MODE and t == "PRE" and settings.preference(d):
+            q = items[0].get("d")
+            if isinstance(q, dict) and q.get("region") == 0 and q.get("idx") in (None, self.map_index):
+                self._read_counts("pre", list(d))
+        elif m == tables.WRITE_MODE and t == "PRE" and settings.preference(items[0].get("d")) and items[0]["d"][1] == 0:
+            self._read_counts("pre", list(items[0]["d"]))  # the app writes the whole map-wide record [map, region 0, ...]
+        elif m == tables.READ_MODE and t == "RPET" and isinstance(d, dict) and type(d.get("endTime")) is int:
+            self._read_counts("rain", d["endTime"])
 
     async def read_rain(self):
         r, d = await self.read_setting("RPET")
@@ -974,7 +1096,7 @@ class Robot:
             self._spawn(self._poll())
         status = self.cache.get(tables.STATUS)
         self._set_alert("offline_away", not online and status is not None and status not in DOCKED,
-                        status=tables.STATUS_NAMES.get(status, status), battery=self.cache.get(tables.BATTERY))
+                        status=tables.STATUS_NAMES.get(status, status), battery=self.battery())
 
     def _spawn(self, coro):
         task = asyncio.get_running_loop().create_task(coro)
@@ -1047,8 +1169,8 @@ class Robot:
 
     def _alerts(self):
         """Owner alerts from the cache: too cold to charge, low battery, a sudden drop off the dock."""
-        status, battery, charging = (v if type(v) is int else None for v in map(
-            self.cache.get, (tables.STATUS, tables.BATTERY, tables.CHARGING)))
+        status, charging = (v if type(v) is int else None for v in map(self.cache.get, (tables.STATUS, tables.CHARGING)))
+        battery = self.battery()
         now = set(self.active_codes or ())
         cold = bool(now & set(COLD_CODES)) or COLD in (status, charging) or (
             self.last_code in COLD_CODES and charging != 1)  # an announced code stays until charging resumes
@@ -1223,6 +1345,7 @@ class Robot:
                 entry = self._mission(params)
                 if entry is not None:
                     self.worklog.append(entry)
+                    self._count_mission(entry)
                     self._next_map = 0.0  # consumables, totals and obstacles changed: read them at the next poll
                     try:
                         self.on_mission(entry)
