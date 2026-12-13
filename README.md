@@ -47,8 +47,8 @@ on its stock firmware. To go back to the vendor cloud, you remove the DNS overri
 - **Alerts:** battery too cold to charge, battery low, battery dropping fast and offline away from the station, as
   binary sensors and a Device code event for phone notifications.
 - **Voice packs served locally:** the add-on keeps its own copy and the mower fetches it over your LAN.
-- **Relay mode:** pass the mower's session to the real cloud byte for byte and record what the app sends, so new
-  formats are copied from the app instead of guessed.
+- **Relay mode (optional, off by default):** pass the mower's session to the real cloud byte for byte and record what
+  the app sends, so you can check a command's format against the app. Local mode is the default; switch back when done.
 
 Developed and tested on a Dreame A1 Pro (`dreame.mower.g2540d`), firmware 4.3.6. Other Dreame mowers and MOVA mowers
 are expected to speak the same protocol but have not been tried yet: see "Does it work with my mower?" in the FAQ.
@@ -232,7 +232,7 @@ power-cycle the mower ([addon/README.md](addon/README.md#rollback)).
 
 ## Development
 
-Python 3.12+, standard library only. 628 tests.
+Python 3.12+, standard library only. 658 tests.
 
 ```
 python -m venv .venv

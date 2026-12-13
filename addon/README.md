@@ -332,6 +332,9 @@ and on TCP 19977 (`voice_port`) for voice packs and uploads.
 
 ## Relay mode (learning what the app sends)
 
+Local mode is the default and the normal way to run the add-on. Relay mode is a tool for testing: turn it on to see
+what the app sends for a command, then set `mode` back to `local`.
+
 The vendor app can do things the add-on has no format for: some settings, the PIN, patrol and cyclic schedule
 tasks. Relay mode records what the app sends while it keeps working normally, so those formats can be read later.
 
@@ -491,7 +494,7 @@ the evidence is.
 
 ## Development
 
-Standard library only, Python 3.12 or newer. Run the tests (628) with `python -m pytest` from the repository root.
+Standard library only, Python 3.12 or newer. Run the tests (658) with `python -m pytest` from the repository root.
 `tests/test_no_private.py` fails the build if a certificate, a private address, a MAC address or an e-mail address
 gets into the tree.
 
