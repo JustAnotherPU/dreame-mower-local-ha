@@ -66,8 +66,8 @@ are expected to speak the same protocol but have not been tried yet: see "Does i
 </tr>
 </table>
 
-The clips show my own dashboard card in a browser demo with simulated states and a made-up garden. The card is not in
-this repository yet. Everything it shows comes from the entities and the garden data this add-on publishes.
+The clips show my own dashboard card in a browser demo with simulated states and a made-up garden. The card is in
+[card/](card/README.md). Everything it shows comes from the entities and the garden data this add-on publishes.
 
 ## How it works
 
@@ -207,8 +207,8 @@ Start read-only. If you try another model, please open an issue with the result,
 <details>
 <summary><b>Where is the dashboard card from the screenshots?</b></summary>
 
-It isn't public yet. The add-on works with any Home Assistant card in the meantime, and `/api/garden` gives a card
-the map in millimetres.
+It is in [card/](card/README.md), with install steps. The add-on also works with any other Home Assistant card, and
+`/api/garden` gives a card the map in millimetres.
 </details>
 
 <details>
