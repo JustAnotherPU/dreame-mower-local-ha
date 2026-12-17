@@ -38,14 +38,16 @@ Everything is in one frame, in millimetres, with y pointing up. In `dock`, `a` i
 counter-clockwise from the +x axis. Empty lists are fine. If a zone has no `area_m2`, the card computes it from the
 polygon. Run the tool again when you change the map in the Dreame app.
 
-Two optional keys under `garden:` feed the Edges and Spot modes of quick mow. The tool does not print them; add them
-by hand:
+The Edges and Spot modes of quick mow need the mower's edges and spot areas. With add-on 0.6.7 or later the card
+reads them from the add-on's Map items sensor, so there is nothing to add. It takes the no-go areas and zone names
+from that sensor too, in place of the ones in `garden:` (if both carry a `map_id`, only when they match). With an
+older add-on, add two keys under `garden:` by hand; the tool does not print them:
 
     edges: [[1, 0], [2, 0]]               # [zone id, contour index] pairs, sent as they are to mow_edges
     spots: [{id: 1, name: "Spot 1"}]      # the add-on's spot area ids, with a name for the card
 
-Without them those two modes stay greyed out and say why when tapped. The add-on marks edge and spot mowing as not
-yet tried on a real mower.
+Without edges or spots, those two modes stay greyed out and say why when tapped. The add-on marks edge and spot
+mowing as not yet tried on a real mower.
 
 `garden_url` is optional: a URL the browser can read that returns the add-on's `/api/garden`. The card then polls it
 for the whole trail, obstacles and per-zone status. The request is sent with same-origin credentials only. The
