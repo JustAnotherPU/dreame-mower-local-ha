@@ -224,7 +224,7 @@ def _tasks(blob):
             task["edges"] = [[e[j], e[j + 1]] for j in range(0, len(e) - 1, 2)]
         out.append(task)
         i += n
-    return out
+    return out if i == len(blob) else None  # a frame not readable here: a rewrite from the list would drop it
 
 
 def schedules(document):

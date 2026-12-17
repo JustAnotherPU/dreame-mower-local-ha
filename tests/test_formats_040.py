@@ -374,3 +374,22 @@ def test_schedule_tasks_follow_the_apps_two_a_day_rule_and_never_crash_the_handl
                 [{"days": ["monday"], "start": "08:00"}, {"days": ["monday"], "start": "08:00"}],
                 [{"days": [["monday"]], "start": "08:00"}], [{"days": ["monday"], "start": "08:00", "mode": []}]):
         assert run(go(bad)), bad
+
+
+def test_a_plan_with_an_unreadable_frame_is_never_rewritten(tmp_path):
+    store = Store(tmp_path)
+
+    async def go():
+        b, mower, r = await ready(settings_write=True, schedule_edit=True)
+        r.on_schedule_backup = store.keep_schedule
+        doc = json.loads(mower.schedule)
+        row = doc["d"][0]
+        doc["d"][0] = [*row[:3], base64.b64encode(base64.b64decode(row[3]) + b"\x01\x02").decode()]
+        mower.schedule = json.dumps(doc, separators=(",", ":"))
+        before = mower.schedule
+        b.sent.clear()
+        Commands(r).handle(discovery.COMMAND_TOPIC, b'{"action":"set_schedule_tasks","slot":1,"tasks":[]}')
+        await settle(8000)
+        return mower.schedule == before, sets(b)
+    same, writes = run(go())
+    assert same and writes == []

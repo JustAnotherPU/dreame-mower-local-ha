@@ -142,6 +142,8 @@ def states(robot):
         "turning": _text(pref.get("turning")),
         "preference_mode": UNKNOWN if robot.per_zone is None else ("per zone" if robot.per_zone else "map-wide"),
         "schedules": UNKNOWN if plans is None else str(sum(p["enabled"] for p in plans)),
+        "map_items": UNKNOWN if robot.garden is None else str(sum(len(robot.garden.get(k) or ())
+                                                                  for k in ("nogo", "spots", "points"))),
         "blades_life": _text(lives[0]),
         "brush_life": _text(lives[1]),
         "maintenance_life": _text(lives[2]),
@@ -272,7 +274,8 @@ def attributes(robot):
         "rain_protection": {} if not rain else {"delay_hours": rain[1], "sensitivity": rain[2],
                                                 "hold_until": robot.rain_until or None},
         "do_not_disturb": {} if not dnd else {"start": settings.hhmm(dnd[1]), "end": settings.hhmm(dnd[2])},
-        "schedules": {"plans": robot.schedules or []},
+        "schedules": {"plans": robot.schedules or [], "can_edit": robot.settings_write and robot.schedule_edit},
+        "map_items": map_items(robot),
         "task": {} if hb is None else {"location": hb.location, "docking": hb.docking, "wifi_dbm": hb.wifi_dbm},
         "obstacle_avoidance": {k: robot.preference[k] for k in ("obstacle_height_cm", "obstacle_distance_cm",
                                                                 "edge_obstacle_avoidance") if k in robot.preference},
@@ -299,6 +302,15 @@ def attributes(robot):
                            "file_received": robot.map3d["file"] is not None, "file": robot.map3d["file"]},
         "wifi_network": {"networks": robot.wifi["networks"] if robot.wifi else []},
     }
+
+
+def map_items(robot):
+    """What a dashboard needs to draw and edit the map's own items: no lawn outline and no path, which are long and
+    which only a new mapping changes (GET /api/garden has them)."""
+    g = robot.garden or {}
+    return {"can_edit": robot.map_edit, "map_id": g.get("map_id"),
+            "zones": [{"id": z["id"], "name": z["name"]} for z in g.get("zones") or ()],
+            **{k: list(g.get(k) or ()) for k in ("nogo", "spots", "points", "edges")}}
 
 
 def _used(robot, name):

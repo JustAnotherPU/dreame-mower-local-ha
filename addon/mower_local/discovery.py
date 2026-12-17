@@ -97,6 +97,7 @@ ENTITIES = {
     "continue_from_stop": ("binary_sensor", "Continue from the stop point", None, {"icon": "mdi:play-pause"}),
     "map3d_progress": ("sensor", "3D map progress", None, {"unit_of_measurement": "%", "icon": "mdi:cube-scan"}),
     "time_zone": ("sensor", "Time zone", None, {"icon": "mdi:map-clock-outline"}),
+    "map_items": ("sensor", "Map items", None, {"icon": "mdi:map-legend"}),
     "wifi_network": ("sensor", "Wi-Fi network", None, {"icon": "mdi:wifi", "entity_category": "diagnostic"}),
     "stop": ("button", "Stop", "commands", {"command_topic": "~/command/stop", "icon": "mdi:stop"}),
     "find": ("button", "Find", "commands", {"command_topic": "~/command/find", "icon": "mdi:bullhorn"}),
@@ -189,7 +190,7 @@ ENTITIES = {
     "reset_maintenance": ("button", "Reset maintenance", "settings_write", {"icon": "mdi:wrench"}),
 }
 MOWER_INDEPENDENT = ("online", "notice", "offline_away")  # must work while the mower is gone
-ATTRIBUTES = ("relay_last_from_app", "position", "progress", "current_zone", "problem", "rain_protection", "do_not_disturb", "schedules",
+ATTRIBUTES = ("relay_last_from_app", "position", "progress", "current_zone", "problem", "rain_protection", "do_not_disturb", "schedules", "map_items",
               "task", "obstacle_avoidance", "direction", "preference_mode", "blades_life", "brush_life",
               "maintenance_life", "total_area", "last_mission", "weekly", "night_low_speed", "lights",
               "voice_prompts", "charging_window", "continue_from_stop", "wifi_signal", "map3d_progress",

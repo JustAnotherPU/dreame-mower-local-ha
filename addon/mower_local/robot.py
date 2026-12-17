@@ -937,7 +937,7 @@ class Robot:
         if row is None:
             raise Denied("no such schedule plan")
         old = settings.schedules({"d": [row]}) or [{"tasks": []}]
-        if any(t["type"] not in settings.TASK_TYPES[:3] for t in old[0]["tasks"]):
+        if old[0]["tasks"] is None or any(t["type"] not in settings.TASK_TYPES[:3] for t in old[0]["tasks"]):
             raise Denied("this plan holds a task type the add-on cannot write back (patrol or cyclic): use the app")
         zones = self._zone_ids_now()
         for day, kind, start, elements in frames:

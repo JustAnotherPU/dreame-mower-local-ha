@@ -7,7 +7,7 @@ in centimetres, y up. Item types: 0 zone ("area" in m2, "name"), 1 path between 
 line of two points, a virtual wall). Circles (shape 3) are not handled: their points are passed through as they are.
 
 Garden: {"units": "mm", "boundary", "zones": [{"id", "name", "poly", "area_m2"}], "nogo": [{"id", "poly"}],
-"paths": [{"id", "poly"}], "spots": [{"id", "poly"}], "points": [{"id", "type", "x", "y"}] (maintenance points), "dock": {"x", "y", "a"} or null, "map_id"}. Same frame for everything: mm, y up, angles in
+"paths": [{"id", "poly"}], "spots": [{"id", "poly"}], "points": [{"id", "type", "x", "y"}] (maintenance points), "edges": [[zone, index]] (edge mowing), "dock": {"x", "y", "a"} or null, "map_id"}. Same frame for everything: mm, y up, angles in
 degrees. "boundary" is the zone's outline when the map has one zone, else the convex hull of every zone point.
 """
 ZONE, PATH, NOGO = 0, 1, 2
@@ -79,8 +79,11 @@ def garden(document, map_index, dock=None):
               for p in _items(document, "point") if isinstance(p.get("point"), list) and len(p["point"]) >= 2
               and all(type(v) in (int, float) for v in p["point"][:2])]  # A1 Pro: {"id", "type", "point": [x, y] cm,
                                                                            # "time", "param"}
+    edges = [list(t["id"]) for t in (document.get("trajectory") if isinstance(document, dict) else None) or ()
+             if isinstance(t, dict) and isinstance(t.get("id"), list) and len(t["id"]) == 2
+             and all(type(v) is int and 0 <= v <= 255 for v in t["id"])]  # what mow_edges (task 101) takes
     boundary = zones[0]["poly"] if len(zones) == 1 else hull([p for z in zones for p in z["poly"]])
-    return {"units": "mm", "boundary": boundary, "zones": zones, "nogo": nogo, "paths": paths, "spots": spots, "points": points, "dock": dock,
+    return {"units": "mm", "boundary": boundary, "zones": zones, "nogo": nogo, "paths": paths, "spots": spots, "points": points, "edges": edges, "dock": dock,
             "map_id": map_index + 1}
 
 

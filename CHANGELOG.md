@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.8
+
+- A schedule with a frame the add-on cannot read is reported as unreadable (`tasks: null`) as a whole. It was listed up
+  to that frame, so a dashboard writing the list back would have dropped the rest.
+
+## 0.6.7
+
+- The Map items sensor shows its attributes (0.6.6 published them without announcing them).
+
+## 0.6.6
+
+- New Map items sensor for dashboards: the no-go areas, spot areas, maintenance points and zone names of the current
+  map as they are now, the edges that edge mowing takes (`[zone, index]`, also in `GET /api/garden`), and whether
+  `map_edit` is on (`can_edit`).
+- The Schedules on sensor says whether schedules can be edited (`can_edit`: `settings_write` and `schedule_edit`).
+
 ## 0.6.5
 
 - Relay mode: settings no longer stay unknown after a restart. The vendor app's CFG reads (child lock, lights,

@@ -5,7 +5,7 @@ import json
 
 from helpers import DID, FIXTURES, FakeBroker, fixture
 
-from mower_local import discovery
+from mower_local import discovery, entities
 from mower_local import mqtt_codec as m
 from mower_local.config import Config
 from mower_local.robot import Robot
@@ -159,3 +159,8 @@ def test_an_entity_that_needs_a_cfg_key_waits_for_the_mower_to_report_it():
     assert "set_frost" in shown(None)  # entities without "needs" do not wait
     for p in discovery.configs(CFG_ON, DID, None, frozenset({"DLS", "WRF"})).values():
         assert p is None or "needs" not in p
+
+
+def test_every_published_attribute_set_is_announced():
+    made = set(entities.attributes(Robot(FakeBroker())))
+    assert made and made <= set(discovery.ATTRIBUTES)

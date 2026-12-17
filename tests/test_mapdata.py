@@ -11,7 +11,7 @@ DOCK = {"dock": {"x": 600, "y": -50, "yaw": 900, "near_x": 1, "path_connect": 1}
 
 def test_garden_shape_units_and_frame():
     g = mapdata.garden(DOC, 0, pose.from_dock(DOCK))
-    assert set(g) == {"units", "boundary", "zones", "nogo", "paths", "spots", "points", "dock", "map_id"}
+    assert set(g) == {"units", "boundary", "zones", "nogo", "paths", "spots", "points", "edges", "dock", "map_id"}
     assert g["units"] == "mm" and g["map_id"] == 1
     assert [(z["id"], z["name"], z["area_m2"]) for z in g["zones"]] == [(1, "Front lawn", 96.0), (2, "Back lawn", 126.0)]
     assert g["zones"][0]["poly"] == [[0, 0], [12000, 0], [12000, 8000], [0, 8000]]
@@ -115,3 +115,23 @@ def test_spot_areas_points_and_item_ids_reach_the_garden():
 def test_shapes_name_fields_and_types_never_values():
     s = mapdata.shapes({"point": [{"id": 4, "data": [[50, 60, 0.5]]}], "name": "x", "spot": []})
     assert s == {"point": [1, {"id": "int", "data": [["int", "int"]]}], "spot": [0, "NoneType"]}
+
+
+def test_edges_come_from_the_trajectory_list():
+    doc = {"map": [], "trajectory": [{"id": [1, 0], "data": [[0, 0], [1, 0]]}, {"id": [1, 1]}, {"id": 3}, {"id": [1, "0"]}, None]}
+    assert mapdata.garden(doc, 0)["edges"] == [[1, 0], [1, 1]]
+    assert mapdata.garden({"map": [], "trajectory": None}, 0)["edges"] == []
+
+
+def test_map_items_and_edit_flags_for_a_dashboard():
+    from types import SimpleNamespace as NS
+    from mower_local import entities
+    off = NS(garden=None, map_edit=False)
+    assert entities.map_items(off) == {"can_edit": False, "map_id": None, "zones": [], "nogo": [], "spots": [], "points": [],
+                                       "edges": []}
+    g = mapdata.garden({"map": [{"id": 1, "type": 0, "name": "Back", "data": [[0, 0], [100, 0], [100, 100]]},
+                                {"id": 2, "type": 2, "data": [[0, 0], [50, 0]]}],
+                        "trajectory": [{"id": [1, 0]}]}, 0)
+    got = entities.map_items(NS(garden=g, map_edit=True))
+    assert got["can_edit"] is True and got["zones"] == [{"id": 1, "name": "Back"}] and got["edges"] == [[1, 0]]
+    assert got["nogo"] == [{"id": 2, "poly": [[0, 0], [500, 0]]}]

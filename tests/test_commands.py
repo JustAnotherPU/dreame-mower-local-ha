@@ -113,3 +113,17 @@ def test_with_commands_on_the_answer_is_logged(caplog):
         b = asyncio.run(go())
     assert [m["params"]["aiid"] for _, m in b.sent] == [3]
     assert "command dock: mower answered" in caplog.text
+
+
+def test_a_plan_written_back_from_its_attributes_is_the_same_plan():
+    """What a dashboard does to add or delete one run: the Schedules sensor's tasks, sent back one day each."""
+    from mower_local import settings
+    frames = [(1, 1, 540, [1, 2]), (3, 2, 1439, [1, 0, 2, 1]), (4, 0, 600, []), (4, 0, 0, [])]
+    blob = b"".join(settings.encode_task(*f) for f in frames)
+    tasks = settings._tasks(blob)
+    back = [{"days": [t["day"]], "start": t["start"], "mode": t["type"], **{k: t[k] for k in ("zones", "edges") if k in t}} for t in tasks]
+    c = Commands(loaded(commands=True, settings_write=True, schedule_edit=True)[0])
+    kind, name, arg = c.parse(T, json.dumps({"action": "set_schedule_tasks", "slot": 1, "tasks": back}).encode())
+    assert (kind, name, arg["slot"]) == ("call", "set_schedule_tasks", 0) and arg["frames"] == frames
+    assert b"".join(settings.encode_task(*f) for f in arg["frames"]) == blob
+    assert settings._tasks(blob + b"\x00") is None and settings._tasks(blob[:-1]) is None and settings._tasks(b"") == []
