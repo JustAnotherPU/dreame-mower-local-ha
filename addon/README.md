@@ -311,10 +311,11 @@ The entities need Home Assistant's MQTT broker. The add-on finds the Mosquitto a
 ## DNS
 
 The mower finds its broker by name. You answer that one name with your Home Assistant host's address, so the
-mower connects to the add-on instead of the vendor. The A1 Pro in Europe asks for `10000.mt.eu.iot.dreame.tech`;
-other regions put their own code in place of `eu`. MOVA mowers (`vendor: mova`) are assumed to use
-`20000.mt.<region>.iot.mova-tech.com`, which was not measured. To see what your mower really asks for, turn on
-`dns: on`, point the mower's DNS at the add-on, and read `dns_seen` on the pre-flight answer or `/api/state`.
+mower connects to the add-on instead of the vendor. The A1 Pro in Europe asks for `10000.mt.eu.iot.dreame.tech`
+(port 19973); other regions put their own code in place of `eu`. On a MOVA 600 (`mova.mower.g2405b`, firmware
+`4.3.6_0520`) in Europe, the broker is `20000.mt.eu.iot.mova-tech.com` on port 19974 (`vendor: mova`,
+`broker_port: 19974`). To see what your mower really asks for, turn on `dns: on`, point the mower's DNS at the add-on,
+and read `dns_seen` on the pre-flight answer or `/api/state`.
 
 Set only that exact name in your router or DNS server. The setup page has copy-paste blocks for AdGuard Home,
 Pi-hole, dnsmasq, OpenWrt, UniFi, OPNsense or pfSense, MikroTik and Technitium. Do not rewrite all of
@@ -460,7 +461,7 @@ stopped, crashed or unreachable while the mower is mowing, the only way to stop 
 | `vendor` | `dreame` | `dreame` or `mova`: the broker name and the manufacturer shown. |
 | `device_name` | `Dreame Mower` | Device name in Home Assistant. |
 | `device_ip` | empty | Only this address may connect as the mower. Empty: pinned from the mower's first session and kept. `any`: forget the pinned address and pin again from the next session. |
-| `broker_port` | `19973` | The port the mower dials. |
+| `broker_port` | `19973` | The port the mower dials (`19973` for Dreame, `19974` for MOVA). |
 | `voice_port` | `19977` | Plain HTTP port for voice packs and the mower's uploads (LAN only). |
 | `mqtt_host`, `mqtt_port`, `mqtt_username`, `mqtt_password` | empty, 1883 | Home Assistant's MQTT broker. Empty: from the Supervisor. |
 | `discovery_prefix` | `homeassistant` | MQTT discovery prefix. |

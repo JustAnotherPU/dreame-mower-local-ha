@@ -16,6 +16,13 @@ def test_defaults(tmp_path):
     assert (cfg.broker_port, cfg.vendor, cfg.device_model) == (19973, "dreame", "dreame.mower.g2540d")
     assert cfg.commands is False and cfg.settings_write is False
     assert cfg.manufacturer == "Dreame"
+    assert cfg.vendor_port == 19973
+
+
+def test_mova_vendor_port(tmp_path):
+    cfg = load(write(tmp_path, vendor="mova"))
+    assert (cfg.api_domain, cfg.robot_shard, cfg.manufacturer, cfg.vendor_port) == (
+        "iot.mova-tech.com", "20000", "MOVA", 19974)
 
 
 def test_negative_did_is_accepted(tmp_path):

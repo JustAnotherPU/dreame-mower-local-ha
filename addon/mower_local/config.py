@@ -8,11 +8,10 @@ from dataclasses import dataclass, field
 _REQUIRED = object()
 _TOPIC_UNSAFE = re.compile(r"[/+#\x00]")
 _DID = re.compile(r"-?[0-9]{1,20}")  # a DID can be negative
-# vendor -> (API domain, robot shard, discovery manufacturer). The robot broker name is <shard>.mt.<region>.<domain>.
-# Not measured on a mower: these are the names the vendors' vacuums use. The built-in DNS log (seen()) shows the name a
-# mower really asks for; set your own DNS to that name if it differs.
-VENDORS = {"dreame": ("iot.dreame.tech", "10000", "Dreame"),
-           "mova": ("iot.mova-tech.com", "20000", "MOVA")}
+# vendor -> (API domain, robot shard, discovery manufacturer, broker port). The robot broker name is
+# <shard>.mt.<region>.<domain>. MOVA's name and port 19974 were measured on a MOVA 600 (mova.mower.g2405b).
+VENDORS = {"dreame": ("iot.dreame.tech", "10000", "Dreame", 19973),
+           "mova": ("iot.mova-tech.com", "20000", "MOVA", 19974)}
 
 
 class ConfigError(ValueError):
@@ -82,6 +81,10 @@ class Config:
     @property
     def manufacturer(self):
         return VENDORS[self.vendor][2]
+
+    @property
+    def vendor_port(self):
+        return VENDORS[self.vendor][3]
 
 
 def _valid(kind, value):
