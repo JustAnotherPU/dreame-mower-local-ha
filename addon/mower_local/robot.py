@@ -153,6 +153,7 @@ class Robot:
         self.cfg_keys = None  # the names of every key the mower's CFG holds (no values); None until CFG is read
         self.preference = {}  # settings.preference() of the current map
         self.schedules = None  # settings.schedules() of the current map
+        self._schedule_v2 = False  # True once SCHDIV2/SCHDDV2 answered, so V3 is not retried on every poll
         self.garden = None  # mapdata.garden() of the current map
         self.position = None  # {"x", "y", "a", "source", "at"}
         self.progress = None  # pose task block of the running task
@@ -398,13 +399,16 @@ class Robot:
                     self.zone_preferences[zone["id"]] = settings.preference(record)
 
     async def read_schedules(self):
-        for info_key, data_key in (("SCHDIV3", "SCHDDV3"), ("SCHDIV2", "SCHDDV2")):
+        pairs = (("SCHDIV2", "SCHDDV2"), ("SCHDIV3", "SCHDDV3")) if self._schedule_v2 else (
+            ("SCHDIV3", "SCHDDV3"), ("SCHDIV2", "SCHDDV2"))
+        for info_key, data_key in pairs:
             try:
                 got = await self.read_document(info_key, {"i": self.map_index}, data_key, ("s", "l", "v"),
                                                tables.SCHEDULE_CHUNK)
             except (RobotError, TimeoutError):
                 continue
             if got is not None:
+                self._schedule_v2 = info_key == "SCHDIV2"
                 try:
                     self.schedules = settings.schedules(json.loads(got[0]))
                 except (ValueError, UnicodeDecodeError, RecursionError):

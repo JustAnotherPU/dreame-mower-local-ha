@@ -196,10 +196,10 @@ add-on doesn't need them.
 <details>
 <summary><b>Does it work with my mower?</b></summary>
 
-The project is developed and tested on a Dreame A1 Pro (`dreame.mower.g2540d`, firmware 4.3.6). Other Dreame mowers
-and MOVA mowers likely use the same protocol. Set `vendor: mova` for a MOVA mower: its broker name is assumed to be
-`20000.mt.<region>.iot.mova-tech.com`, which was not measured. With `dns: on` the add-on shows the name your mower
-really asks for.
+The project is developed and tested on a Dreame A1 Pro (`dreame.mower.g2540d`, firmware 4.3.6). A MOVA 600
+(`mova.mower.g2405b`, firmware `4.3.6_0520`) also works in local mode: set `vendor: mova` and `broker_port: 19974`
+(its EU broker is `20000.mt.eu.iot.mova-tech.com` on port 19974, not 19973). Other Dreame and MOVA mowers likely use
+the same protocol; with `dns: on` the add-on shows the name your mower really asks for.
 
 Start read-only. If you try another model, please open an issue with the result, good or bad, and the model name.
 </details>

@@ -241,7 +241,7 @@ class SetupRoutes:
                     ports=[p for p in app.ports if (p[0], p[1]) not in app.held], dns_names=dns_names(app.cfg),
                     cert_file=app.cfg.tls_cert_file, key_file=app.cfg.tls_key_file,
                     broker_stats=None if app.setup_mode else BrokerStats(app), mqtt_probe=mqtt_probe(app.cfg),
-                    broker_port=app.cfg.broker_port, entity_id_check=False)
+                    broker_port=app.cfg.broker_port, vendor_port=app.cfg.vendor_port, entity_id_check=False)
                 results = await preflight.run_all(pctx)
                 held = [r for r in app.port_results if (r.detail.get("port"), r.detail.get("proto")) in app.held]
                 self.results = [r.as_dict() for r in held + [r for r in results if r.id != "entity_ids"]]

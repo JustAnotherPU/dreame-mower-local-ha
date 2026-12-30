@@ -9,11 +9,11 @@ integration** (the community Home Assistant integration's protocol notes, not ch
 
 ## Connection
 
-- MQTT 3.1.1 over TLS, port 19973.
+- MQTT 3.1.1 over TLS, port 19973 on Dreame (`10000.mt.<region>.iot.dreame.tech`), port 19974 on MOVA
+  (`20000.mt.<region>.iot.mova-tech.com`, measured on a MOVA 600 `mova.mower.g2405b`, firmware `4.3.6_0520`).
 - CONNECT: client id `device_<did>`, username `<did>`. The DID can be negative (`device_-123456789`).
 - The mower subscribes to `/ctrl/<did>/` and `/result/<did>/`.
-- Broker name: not measured on the mower. The add-on assumes the Dreame vacuum name,
-  `10000.mt.<region>.iot.dreame.tech`. The built-in DNS logs what the mower really asks for.
+- The built-in DNS logs what the mower really asks for.
 
 ## Topics
 
@@ -390,7 +390,8 @@ remaining mowing time.
 ## Not measured
 
 - Whether the envelope `did` of a request must be a number or a string.
-- The broker DNS name and whether MOVA mowers use port 19973.
+- Whether MOVA mowers on `SCHDIV2`/`SCHDDV2` accept `SCHDSV2` to toggle plans (on a MOVA 600 `4.3.6_0520`, reading
+  schedules uses `SCHDIV2`/`SCHDDV2`, while `SCHDIV3` times out).
 - Whether the mower sends `dev_start` or `_otc.info` (Dreame vacuums do). Firmware now comes from `DEV`.
 - Whether the mower wants an acknowledgement for events (vacuums resend events until acknowledged). None is sent.
 - Every command, write and map edit above: their answers, and whether the mower acts on them.

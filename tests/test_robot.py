@@ -186,3 +186,20 @@ def test_state_hides_raw_heartbeat_and_serial():
     state = r.state()
     assert state["properties"]["1.1"] == {"type": "list", "length": 20}
     assert "SERIAL" not in json.dumps(state) and "1.5" not in state["properties"]
+
+
+def test_read_schedules_remembers_v2_after_first_read():
+    async def go():
+        b = FakeBroker()
+        FakeMower(b, schedule_v2=True)
+        r = Robot(b)
+        await r.read_map()
+        await r.read_schedules()
+        first = [p["params"]["in"][0]["t"] for _, p in b.sent if p.get("method") == "action"]
+        b.sent.clear()
+        await r.read_schedules()
+        second = [p["params"]["in"][0]["t"] for _, p in b.sent if p.get("method") == "action"]
+        return r.schedules, first, second
+    schedules, first, second = run(go())
+    assert schedules and "SCHDIV3" in first and "SCHDIV2" in first
+    assert "SCHDIV3" not in second and "SCHDIV2" in second
